@@ -4,6 +4,8 @@
 
 **설치 안내: https://hagwangwi-dotcom.github.io/notion-auto-ledger/**
 
+웹앱: https://notion-auto-ledger.hagwangwi.workers.dev/
+
 - iOS 27 이상 아이폰과 노션 계정이 필요합니다. 클로드 계정은 필요 없고, 모두 무료입니다.
 - 결제 내역은 각자의 노션에만 저장됩니다.
 
