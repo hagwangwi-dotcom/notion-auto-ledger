@@ -15,8 +15,8 @@ async function api(method,path,body,tk=token){
     throw fail({401:"needs_reauth",403:"tool_error",400:"tool_error",404:"tool_error",429:"rate_limited"}[r.status]||"upstream",r.status)}}
 
 /* 노션 값 <-> 화면에서 쓰는 값 */
-const TYPE={"앱":"title","알림 원문":"rich_text","가맹점 수정":"rich_text","메모":"rich_text","금액 수정":"number","분류 수정":"select","종류":"select","합계 제외":"checkbox","날짜 수정":"date","원래 금액":"number","정산 대상":"rich_text","분류 나누기":"rich_text"};
-const NEED={"알림 원문":{rich_text:{}},"가맹점 수정":{rich_text:{}},"메모":{rich_text:{}},"금액 수정":{number:{format:"won"}},"분류 수정":{select:{}},"종류":{select:{options:[{name:"지출",color:"red"},{name:"수입",color:"blue"}]}},"합계 제외":{checkbox:{}},"날짜 수정":{date:{}},"원래 금액":{number:{format:"won"}},"정산 대상":{rich_text:{}},"분류 나누기":{rich_text:{}}};
+const TYPE={"앱":"title","알림 원문":"rich_text","가맹점 수정":"rich_text","메모":"rich_text","금액 수정":"number","분류 수정":"select","종류":"select","합계 제외":"checkbox","날짜 수정":"date","원래 금액":"number","정산 대상":"rich_text","분류 나누기":"rich_text","돈 평가":"select"};
+const NEED={"알림 원문":{rich_text:{}},"가맹점 수정":{rich_text:{}},"메모":{rich_text:{}},"금액 수정":{number:{format:"won"}},"분류 수정":{select:{}},"종류":{select:{options:[{name:"지출",color:"red"},{name:"수입",color:"blue"}]}},"합계 제외":{checkbox:{}},"날짜 수정":{date:{}},"원래 금액":{number:{format:"won"}},"정산 대상":{rich_text:{}},"분류 나누기":{rich_text:{}},"돈 평가":{select:{options:[{name:"잘 썼어요",color:"green"},{name:"아까워요",color:"red"}]}}};
 const esc=s=>s.replace(/\\/g,"\\\\");
 function row(p){
   const r={url:"https://app.notion.com/p/"+hex(p.id),"기록 시각":p.created_time,"작성자":p.created_by?.id||""};
@@ -37,7 +37,7 @@ function props(p){
   return o}
 
 /* 새 기능에 필요한 칸이 없으면 처음 한 번 표에 추가한다 */
-const SCHEMA="2";let columns=null;
+const SCHEMA="3";let columns=null;
 const needColumns=()=>ls("schema")===SCHEMA?null:columns??=(async()=>{try{await addColumns(await api("GET","databases/"+dbId),token);ls("schema",SCHEMA)}catch(e){columns=null;throw e}})();
 const mcp={async callTool(_,tool,a){
   if(tool==="trash"){await api("PATCH","pages/"+a.page_id,{archived:a.on});return{payload:{}}}
