@@ -10,7 +10,7 @@
 *{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 "IBM Plex Sans KR",system-ui,"Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere;overflow-x:clip}
 .w{max-width:1040px;margin:auto;padding-inline:max(20px,4vw)}h1{font-size:clamp(34px,8vw,52px);line-height:1.12;margin:0 0 16px;letter-spacing:-.02em}h2{font-size:clamp(24px,5vw,32px);line-height:1.25;margin:0 0 20px}h3{font-size:20px;margin:0 0 8px;line-height:1.35}p{margin:0 0 12px}
-a{color:inherit;text-underline-offset:3px}.btn{display:inline-block;background:light-dark(#10352a,#a9dec6);color:light-dark(#fff,#10352a);padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:500;min-height:48px}.btn.wait{opacity:.55}
+a{color:inherit;text-underline-offset:3px}.btn{display:inline-block;background:light-dark(#10352a,#a9dec6);color:light-dark(#fff,#10352a);padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:500;min-height:48px}
 :focus-visible{outline:3px solid var(--coral);outline-offset:3px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .top{background:var(--mint);padding-block:clamp(40px,8vw,88px)}.top .w{display:grid;gap:36px;align-items:center}@media(min-width:800px){.top .w{grid-template-columns:1fr 1fr}}
@@ -24,7 +24,7 @@ a{color:inherit;text-underline-offset:3px}.btn{display:inline-block;background:l
 <div class="demo" role="img" aria-label="결제 알림이 노션 표 한 줄로 바뀌는 모습"><div class="push"><i></i><span><b>신한카드</b><br>승인 4,500원 스타벅스</span><time>지금</time></div><div class="sheet"><div><span>가맹점</span><span>지출</span><span>분류</span></div><div><b>스타벅스</b><b>4,500</b><span>카페</span></div><div><span>이마트</span><b>32,800</b><span>마트</span></div></div></div></div></div>
 <main class="w"><section class="sec"><h2>먼저 확인하세요</h2><p><b>iOS 27 이상</b> 아이폰과 노션 계정이 필요해요. 3번 단계는 컴퓨터에서 하면 편해요.</p><p>내역은 내 노션에만 저장되고, 이 사이트나 만든 사람에게 전달되지 않아요.</p></section>
 <section class="sec" id="start" style="padding-top:0"><h2>설정 순서</h2><ol class="steps">
-<li><div><h3>노션 템플릿 복제하기</h3><p>버튼을 눌러 열고, 오른쪽 위 복제 버튼으로 내 노션에 가져와요.</p><!--TEMPLATE--><span class="btn wait">템플릿 준비 중</span><!--/TEMPLATE--></div></li>
+<li><div><h3>노션 템플릿 복제하기</h3><p>버튼을 눌러 열고, 오른쪽 위 복제 버튼으로 내 노션에 가져와요.</p><a class="btn" href="https://light-dart-d14.notion.site/4446b0053dbc812f9f9bf5a612603ff8">템플릿 열기</a></div></li>
 <li><div><h3>내 이름 넣기</h3><p>내 계좌끼리 옮긴 돈을 합계에서 빼는 데 써요. ‘전체 내역’ 보기에서 <b>내 이름</b> 열 제목을 누르고 수식을 편집해 <code>"홍길동"</code>을 내 이름으로 바꿔요. 따옴표는 그대로 두세요.</p></div></li>
 <li><div><h3>노션 연결 만들기</h3><ol><li><a href="https://app.notion.com/developers/connections">노션 개발자 페이지</a>에서 <b>New connection</b>을 눌러요.</li><li>이름을 적고 <b>API token</b>을 고른 뒤 <b>Create connection</b>을 눌러요.</li><li><b>Content access → Edit access</b>에서 복제한 가계부 페이지만 고르고 저장해요.</li><li><b>Configuration</b> 탭에서 토큰을 복사해요.</li></ol><p class="warn">토큰은 비밀번호와 같아요. 누구에게도 보내지 마세요.</p></div></li>
 <li><div><h3>표 링크 복사하기</h3><p>복제한 페이지에서 <b>가계부</b> 표를 전체 페이지로 연 다음 링크를 복사해요. 바깥 페이지 링크가 아니라 <b>표의 링크</b>여야 해요.</p></div></li>
