@@ -46,15 +46,19 @@ const mcp={async callTool(_,tool,a){
   const r=await api("POST","pages",{parent:{database_id:dbId},properties:props(a.pages[0].properties)});
   return{payload:{pages:[{id:r.id}]}}}};
 
-/* 예산·고정지출 같은 설정: 가계부가 놓인 노션 페이지 안에 '가계부 앱 설정' 페이지로 둔다. 둘 자리가 없으면 이 기기에만 둔다. */
+/* 예산·고정지출 같은 설정: 가계부가 놓인 노션 페이지 안에 '가계부 앱 설정' 페이지로 둔다. 표가 페이지 안에 없으면 표에 같은 이름의 줄(합계 제외)로 둔다. */
 const TITLE="가계부 앱 설정";
 async function kids(id,pick){let c="";for(let i=0;i<20;i++){const r=await api("GET",`blocks/${id}/children?page_size=100${c&&"&start_cursor="+c}`),x=r.results.find(pick);if(x)return x;if(!r.has_more)return null;c=r.next_cursor}return null}
 const gone=e=>e.status===404||e.status===400||e.status===403;
 async function spot(){ // 설정을 둘 페이지
   const p=(await api("GET","databases/"+dbId)).parent;return p?.type==="page_id"?p.page_id:null}
+const codeOf=async id=>{const c=await kids(id,b=>b.type==="code");return c?{code:c.id,value:text(c.code.rich_text)}:null};
 async function findPrefs(){
-  try{const page=await spot();if(!page)return{};const c=await kids(page,b=>b.type==="child_page"&&b.child_page.title===TITLE);if(!c)return{page};const code=await kids(c.id,b=>b.type==="code");return{page,code:code?.id,value:code&&text(code.code.rich_text)}}
-  catch(e){if(gone(e))return{};throw e}}
+  let page=null;
+  try{page=await spot();const c=page&&await kids(page,b=>b.type==="child_page"&&b.child_page.title===TITLE),v=c&&await codeOf(c.id);if(v)return{page,...v}}catch(e){if(!gone(e))throw e;page=null}
+  const q=await api("POST",`databases/${dbId}/query`,{page_size:5,filter:{property:"앱",title:{equals:TITLE}},sorts:[{timestamp:"created_time",direction:"ascending"}]});
+  for(const x of q.results){const v=await codeOf(x.id);if(v)return{page,...v}}
+  return{page}}
 const local=()=>{try{return JSON.parse(ls("prefs")||"null")}catch{return null}};
 const doc={
   async get(){
@@ -69,9 +73,11 @@ const doc={
     if(id)try{await api("PATCH","blocks/"+id,{code:{rich_text:rich(s)}})}catch(e){if(!gone(e))throw e;ls("prefsBlock",null);id=null}
     if(!id){const f=await findPrefs();
       if(f.code){await api("PATCH","blocks/"+f.code,{code:{rich_text:rich(s)}});ls("prefsBlock",f.code)}
-      else if(f.page)try{
-        const p=await api("POST","pages",{parent:{page_id:f.page},properties:{title:{title:rich(TITLE)}},children:[{type:"paragraph",paragraph:{rich_text:rich("웹앱에서 정한 예산, 고정지출 같은 설정이에요. 지우거나 고치지 마세요.")}},{type:"code",code:{language:"json",rich_text:rich(s)}}]});
-        const c=await kids(p.id,b=>b.type==="code");if(c)ls("prefsBlock",c.id)}catch(e){if(!gone(e))throw e}}
+      else{
+        const children=[{type:"paragraph",paragraph:{rich_text:rich("웹앱에서 정한 예산, 고정지출 같은 설정이에요. 지우거나 고치지 마세요.")}},{type:"code",code:{language:"json",rich_text:rich(s)}}];
+        const add=b=>api("POST","pages",{...b,children}),asRow=()=>add({parent:{database_id:dbId},properties:{"앱":{title:rich(TITLE)},"합계 제외":{checkbox:true}}});
+        let p;if(f.page)try{p=await add({parent:{page_id:f.page},properties:{title:{title:rich(TITLE)}}})}catch(e){if(!gone(e))throw e}
+        p=p||await asRow();const c=await codeOf(p.id);if(c)ls("prefsBlock",c.code)}}
     ls("prefs",s)}};
 
 const downloads={async save({filename,data}){

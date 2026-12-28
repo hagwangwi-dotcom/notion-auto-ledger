@@ -31,7 +31,8 @@ function markTransfers(){
     if(why){x.xfer=why;x.state="off";x.net=0}}}
 const catOf=x=>x.type==="수입"?"수입":x.fixedCat||(prefs.rules||{})[norm(x.name)]||Parser.guess(x.name);
 const inMonth=(m,type="지출")=>rows.filter(x=>x.type===type&&mk(x.date)===mk(m));
-function rebuild(){rows=raws.map(toItem).sort((a,b)=>b.date-a.date)}
+/* 새 웹앱이 설정을 넣어 두는 줄은 내역이 아니다 */
+function rebuild(){rows=raws.filter(r=>plain(r["앱"])!=="가계부 앱 설정").map(toItem).sort((a,b)=>b.date-a.date)}
 
 /* ---------- 노션 ---------- */
 const unwrap=r=>{let p=r?.payload??r?.structuredContent;if(p==null)p=r?.content?.find(c=>c.type==="text")?.text;return typeof p==="string"?JSON.parse(p):p};
