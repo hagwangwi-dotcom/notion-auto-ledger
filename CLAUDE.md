@@ -49,7 +49,7 @@ BOX_URL=http://localhost:8787 node --test tests/box.test.mjs   # 위를 켜 둔 
 - `worker.js`는 `ALLOW`에 적힌 노션 주소만 전달한다. 새 노션 요청이 필요할 때만 최소한으로 추가한다.
 - `app/public/_headers`가 바깥 스크립트와 바깥 연결을 막는다. 외부 라이브러리나 CDN을 넣지 않는다.
 - 노션에서 온 글자를 화면에 넣을 때는 `app.js`의 `esc()`를 거친다.
-- 화면 문구는 쉬운 한국어 '~해요'체로 쓴다. 사용법이 바뀌면 `site/index.html`과 `README.md`도 함께 고친다.
+- 화면 문구는 쉬운 한국어 '~해요'체로 쓴다. 사용 설명은 앱 안(`app/public/index.html`의 `#tab-help`와 `#connect`)에 둔다. `site/index.html`에는 소개와 홈 화면 추가 방법만 둔다. 사용법이 바뀌면 앱 안 설명을, 소개나 설치가 바뀌면 `site/index.html`과 `README.md`를 고친다.
 
 ## 단축어를 바꿨을 때
 

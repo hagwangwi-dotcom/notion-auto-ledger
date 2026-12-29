@@ -127,6 +127,13 @@ const CK="rows:"+SRC.slice(-12);
 function keepRows(){keep(CK,JSON.stringify(raws.slice(0,500)))}
 function cached(){try{const c=JSON.parse(keep(CK)||"null");if(Array.isArray(c)&&c.length){raws=c;rebuild();return true}}catch{}return false}
 
+/* ---------- 처음 할 일 ---------- */
+function drawStart(){
+  const L=[...(BOX?[["내 코드 저장하기","set",!!keep("codeSaved")]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])],["한 달 예산 정하기","budget",+prefs.budget>0],["한 달 시작일 정하기","set",!!prefs.startDay||!!keep("daySeen")]];
+  const on=keep("starting")==="1"&&prefsOk&&!!loadedAt&&L.some(x=>!x[2]);
+  $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>처음 할 일</b><button class="bare" data-startx="1">그만 보기</button></div>${L.map(([t,g,ok],i)=>`<button class="todo" data-tab="${g}"${t.includes("시작일")?' data-day0="1"':""}><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
+document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting","0");drawStart()}else if(e.target.closest("[data-day0]"))keep("daySeen","1")},true);
+
 /* ---------- 설정 저장 ---------- */
 let saving=Promise.resolve();
 function savePrefs(fn){
@@ -140,7 +147,7 @@ function setColor(k){color=k;paint(k);drawColors();keep("color",k)}
 function drawColors(){$("colors").innerHTML=Object.entries(COLORS).map(([k,c])=>`<button data-color="${k}" aria-pressed="${k===color}"><i style="background:${c[1]}"></i>${c[0]}</button>`).join("")}
 function hideAmt(v){document.body.classList.toggle("hide-amt",v);$("eye").setAttribute("aria-pressed",v);$("eye").setAttribute("aria-label",v?"금액 보이기":"금액 가리기");keep("hide",v?"1":"")}
 
-const TABS={list:"내역",stats:"통계",budget:"예산",fixed:"고정지출",cards:"카드",rules:"분류 관리",set:"설정"};
+const TABS={list:"내역",stats:"통계",budget:"예산",fixed:"고정지출",cards:"카드",rules:"분류 관리",help:"사용 설명서",set:"설정"};
 /* ---------- 화면 ---------- */
 function fixedState(){
   const now=new Date(),cur=isNow(),list=inMonth(month).filter(x=>x.state==="ok"&&x.net>0);
@@ -149,7 +156,7 @@ const bar=(v,max,over,st="",mark=0)=>`<div class="track${mark?" mk":""}">${mark?
 function drawHero(){
   const now=new Date(),cur=isNow(),all=inMonth(month),spent=sum(all),inc=sum(inMonth(month,"수입")),B=who?0:+(prefs.budget||0);
   const before=inMonth(shift(month,-1)).filter(x=>!cur||nth(x.date)<=nth(now)),diff=spent-sum(before);
-  $("hero").classList.toggle("small",tab!=="list");const flat=["budget","rules","set"].includes(tab);$("hero").classList.toggle("plain",flat);$("monthNav").hidden=$("eye").hidden=flat;$("pageT").textContent=TABS[tab];
+  drawStart();$("hero").classList.toggle("small",tab!=="list");const flat=["budget","rules","help","set"].includes(tab);$("hero").classList.toggle("plain",flat);$("monthNav").hidden=$("eye").hidden=flat;$("pageT").textContent=TABS[tab];
   $("monthBtn").textContent=(month.getFullYear()===now.getFullYear()?"":month.getFullYear()+"년 ")+(month.getMonth()+1)+"월";if(SD()>1){const a=pStart(month),b=new Date(pStart(shift(month,1))-864e5);$("monthBtn").textContent=`${a.getMonth()+1}.${a.getDate()}~${b.getMonth()+1}.${b.getDate()}`}$("next").disabled=cur;
   const unknown=!loadedAt&&!rows.length;$("total").textContent=unknown?"–":won(spent);$("totalL").hidden=flat||tab==="list";$("totalL").textContent=SD()>1?"이 기간에 쓴 돈":cur?"이번 달 쓴 돈":`${month.getMonth()+1}월에 쓴 돈`;
   $("compare").innerHTML=!before.length?"":diff===0?"지난달과 같아요":`지난달${cur?" 이맘때":""}보다 <b>${W(Math.abs(diff))} ${diff>0?"더":"덜"}</b> 썼어요`;
