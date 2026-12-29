@@ -31,7 +31,8 @@ function text(raw,made){
   const b=t.match(new RegExp(`잔액 ?:? ?([-−]?)(${WON})`));r.bal=b?(b[1]?-1:1)*toWon(b[2]):null;r.bill=r.dir==="out"&&(t.match(BILL)||[])[1]||"";
   const x=t.replace(new RegExp(BAL,"g"),"|"),w=x.match(WON);
   if(w)r.amount=toWon(w[0]);else r.foreign=(x.match(FOR)||[""])[0].trim();
-  r.merchant=strip.reduce((a,p)=>a.replace(p,"|"),t).split("|").map(s=>s.replace(/^[^0-9A-Za-z가-힣(]+|[^0-9A-Za-z가-힣)]+$/g,"")).find(s=>s.length>=2&&!/^(해외|국내)? ?(체크|신용|선불|교통)? ?카드$/.test(s)&&/[가-힣A-Za-z]/.test(s))||"";
+  /* 카드사 목록에 없는 카드 이름이 먼저 나오면, 뒤에 있는 가게 이름을 쓴다 */
+  const names=strip.reduce((a,p)=>a.replace(p,"|"),t).split("|").map(s=>s.replace(/^[^0-9A-Za-z가-힣(]+|[^0-9A-Za-z가-힣)]+$/g,"")).filter(s=>s.length>=2&&!/^(해외|국내)? ?(체크|신용|선불|교통)? ?카드$/.test(s)&&/[가-힣A-Za-z]/.test(s));r.merchant=names.find(s=>!/[가-힣A-Za-z] ?카드$/.test(s))||names[0]||"";
   if(r.dir==="in"||r.dir==="out"){const p=t.match(/([가-힣A-Za-z*]{2,20}) ?님(이|께서|에게|께|한테|으로부터)/);if(p)r.merchant=p[1];else if(!r.merchant&&r.bill)r.merchant=r.bill+"카드"}
   return r}
 return{text,guess}})();

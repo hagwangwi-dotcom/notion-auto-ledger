@@ -128,17 +128,20 @@ function keepRows(){keep(CK,JSON.stringify(raws.slice(0,500)))}
 function cached(){try{const c=JSON.parse(keep(CK)||"null");if(Array.isArray(c)&&c.length){raws=c;rebuild();return true}}catch{}return false}
 
 /* ---------- 처음 할 일 ---------- */
+const MODE=BOX?"Box":"Notion";
 function drawStart(){
-  const L=[...(BOX?[["내 코드 저장하기","set",!!keep("codeSaved")]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])],["한 달 예산 정하기","budget",+prefs.budget>0],["한 달 시작일 정하기","set",!!prefs.startDay||!!keep("daySeen")]];
-  const on=keep("starting")==="1"&&prefsOk&&!!loadedAt&&L.some(x=>!x[2]);
+  const L=[...(BOX?[["내 코드 저장하기","set",keep("codeSaved")===SRC.slice(-9)]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])],["한 달 예산 정하기","budget",+prefs.budget>0],["한 달 시작일 정하기","set",!!prefs.startDay||!!keep("daySeen"+MODE)]];
+  const on=keep("starting"+MODE)==="1"&&prefsOk&&!!loadedAt&&L.some(x=>!x[2]);
   $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>처음 할 일</b><button class="bare" data-startx="1">그만 보기</button></div>${L.map(([t,g,ok],i)=>`<button class="todo" data-tab="${g}"${t.includes("시작일")?' data-day0="1"':""}><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
-document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting","0");drawStart()}else if(e.target.closest("[data-day0]"))keep("daySeen","1")},true);
+document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting"+MODE,"0");drawStart()}else if(e.target.closest("[data-day0]"))keep("daySeen"+MODE,"1")},true);
 
 /* ---------- 설정 저장 ---------- */
 let saving=Promise.resolve();
 function savePrefs(fn){
   if(!db||!prefsOk){toast("설정을 저장할 수 없어요. 새로 고침한 뒤 다시 해 주세요.");return Promise.resolve(false)}
-  return saving=saving.then(async()=>{const n=structuredClone(prefs);fn(n);try{await db.doc("prefs/main").set(n);prefs=n;draw();return true}catch{toast("설정을 저장하지 못했어요.");return false}})}
+  return saving=saving.then(async()=>{
+    // 다른 기기에서 바꾼 설정을 지우지 않게, 최신 설정을 받아 이번에 바꾼 것만 더한다
+    for(let i=0;;i++)try{const d=db.doc("prefs/main"),s=await d.get(),n=structuredClone(s.exists?s.data():prefs);fn(n);await d.set(n);prefs=n;draw();return true}catch(e){if(e?.status===409&&i<3)continue;toast("설정을 저장하지 못했어요.");return false}})}
 const COLORS={green:["연한 초록","#a9dec6","#10352a","#1f4a3a","#e8f3ed"],deep:["진한 초록","#0b6b50","#fff"],blue:["파랑","#1f4fd8","#fff"],coral:["코랄","#c93c28","#fff"],purple:["보라","#5b3cc4","#fff"],gray:["먹색","#3a3a3e","#fff"],yellow:["노랑","#ffe600","#111","#4a4300","#fff6b0"]};
 const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
 function paint(k){const c=COLORS[k]||COLORS.green,st=document.documentElement.style;st.setProperty("--key",c[1]);st.setProperty("--on",c[2]);st.setProperty("--hk",`light-dark(${c[1]},${c[3]||c[1]})`);st.setProperty("--ho",`light-dark(${c[2]},${c[4]||c[2]})`);st.setProperty("--cal",c[3]?1:.4)}
@@ -205,7 +208,7 @@ function silent(){
   return a.filter(t=>a[0]-t<14*864e5).length>=8&&d>=3&&keep("quiet")!==String(a[0])?d:0}
 function dupes(){
   const a=rows.filter(x=>x.state==="ok"&&x.type==="지출"&&!x.cancel&&x.raw&&inP(x.date)),ok=new Set(prefs.notDup||[]),out=[],used=new Set();
-  a.forEach((x,i)=>{if(used.has(x))return;for(const y of a.slice(i+1))if(!used.has(y)&&x.amount===y.amount&&x.card!==y.card&&Math.abs(x.made-y.made)<3e5&&!ok.has(x.id+y.id)&&!ok.has(y.id+x.id)){used.add(y);out.push([x,y]);break}});return out}
+  a.forEach((x,i)=>{if(used.has(x))return;for(const y of a.slice(i+1))if(!used.has(y)&&x.amount===y.amount&&(x.card!==y.card||x.raw===y.raw)&&Math.abs(x.made-y.made)<3e5&&!ok.has(x.id+y.id)&&!ok.has(y.id+x.id)){used.add(y);out.push([x,y]);break}});return out}
 function drawAlerts(){
   const chk=rows.filter(x=>x.state==="check"),dup=dupes(),t=nth(new Date()),soon=isNow()?fixedState().filter(f=>!f.hit&&f.i>=t&&f.i<=t+7):[],gap=silent(),ask=asks(),lost=gapsAll();
   const n=chk.length+dup.length+(gap?1:0)+ask.length+lost.length,due=soon.reduce((s,f)=>s+f.amount,0),open=$("alerts").querySelector("details")?.open;
@@ -215,7 +218,7 @@ function drawAlerts(){
   +ask.slice(0,2).map(x=>`<div class="sub"><b>${W(x.amount)}이 들어왔어요</b><p>${esc(x.name==="가맹점 미확인"?x.card:x.name+", "+x.card)} · ${x.date.getMonth()+1}월 ${x.date.getDate()}일<br>어떤 돈인가요? 다음부터 같은 이름은 저절로 나눠요.</p><div class="dupb" data-ask="${esc(x.id)}"><button data-inc="수입">수입</button><button data-inc="정산">돌려받은 돈</button><button data-inc="제외">합계에 안 넣기</button></div></div>`).join("")
   +(gap?`<div class="sub"><b>${gap}일째 자동 기록이 없어요</b><p>그동안 카드를 썼다면 빠진 거예요. 아이폰 단축어 앱의 자동화가 켜져 있는지 보고, 카드 화면에서 카드 앱 금액과 맞춰 보세요.</p><div class="dupb"><button data-tab="cards">카드 금액 맞춰 보기</button><button data-quiet="1">안 썼어요</button></div></div>`:"")
   +(chk.length?`<div class="sub"><b>금액을 못 읽은 결제</b>${chk.slice(0,3).map(row).join("")}${chk.length>3?`<p class="mute">고치면 다음 ${chk.length-3}건이 나와요.</p>`:""}</div>`:"")
-  +dup.slice(0,2).map(([x,y])=>`<div class="sub"><b>같은 결제가 두 번 온 것 같아요</b><p>${W(x.amount)} · ${esc(x.name)}(${esc(x.card)}), ${esc(y.name)}(${esc(y.card)})</p><div class="dupb"><button data-dup="${esc(y.id)}">${esc(x.card)}만 남기기</button><button data-dup="${esc(x.id)}">${esc(y.card)}만 남기기</button><button data-both="${esc(x.id+y.id)}">둘 다 맞아요</button></div></div>`).join("")
+  +dup.slice(0,2).map(([x,y])=>`<div class="sub"><b>같은 결제가 두 번 온 것 같아요</b><p>${W(x.amount)} · ${esc(x.name)}(${esc(x.card)}), ${esc(y.name)}(${esc(y.card)})</p><div class="dupb">${x.card===y.card?`<button data-dup="${esc(y.id)}">하나만 남기기</button>`:`<button data-dup="${esc(y.id)}">${esc(x.card)}만 남기기</button><button data-dup="${esc(x.id)}">${esc(y.card)}만 남기기</button>`}<button data-both="${esc(x.id+y.id)}">둘 다 맞아요</button></div></div>`).join("")
   +(soon.length?`<div class="sub"><b>일주일 안에 나갈 돈</b>${soon.map(f=>`<p class="row sp"><span>${esc(f.name)} · ${f.i===t?"오늘":f.i-t+"일 뒤"}</span>${W(f.amount)}</p>`).join("")}</div>`:"")+"</details>"}
 function drawCal(items){
   const by={};for(const x of items)if(x.type==="지출")by[dk(x.date)]=(by[dk(x.date)]||0)+x.net;
@@ -231,7 +234,7 @@ function drawList(){
   const q=norm($("q").value),hit=items.filter(x=>(!day||dk(x.date)===day)&&(!q||norm(x.name+x.memo+x.card).includes(q))&&(!fcat||(x.state!=="off"&&parts(x).some(p=>p.c===fcat)))),off=hit.filter(x=>x.state==="off"),show=showOff?hit:hit.filter(x=>x.state!=="off");
   let last="",h=(q||fcat)&&show.length?`<p class="mute" style="margin-top:18px">${show.length}건, 합계 ${W(Math.abs(fcat?byCat(show)[fcat]||0:sum(show.filter(x=>x.type==="지출"))))}</p>`:"";
   for(const x of show){const k=dk(x.date);if(k!==last){last=k;const t=dk(new Date()),y=new Date();y.setDate(y.getDate()-1);h+=`<div class="day"><span>${k===t?"오늘":k===dk(y)?"어제":`${x.date.getDate()}일 ${"일월화수목금토"[x.date.getDay()]}요일`}</span>${W(sum(show.filter(z=>dk(z.date)===k&&z.type==="지출")))}</div>`}h+=row(x)}
-  if(!show.length)h=!loadedAt&&!rows.length?"":`<div style="padding:32px 0"><b>${q||fcat||day?"맞는 내역이 없어요":"이 달에는 내역이 없어요"}</b><p class="mute">${q||fcat||day?"검색어나 고른 조건을 바꿔 보세요.":isNow()?"카드 알림이 오면 여기에 저절로 쌓여요. 현금은 ＋ 버튼으로 적으세요.":""}</p></div>`;
+  if(!show.length)h=!loadedAt&&!rows.length?"":`<div class="none"><b>${q||fcat||day?"맞는 내역이 없어요":"이 달에는 내역이 없어요"}</b><p class="mute">${q||fcat||day?"검색어나 고른 조건을 바꿔 보세요.":isNow()?"카드 알림이 오면 여기에 저절로 쌓여요. 현금은 ＋ 버튼으로 적으세요.":""}</p></div>`;
   if(off.length)h=`<button data-off="1" class="bare offBtn">${showOff?"합계에서 뺀 내역 숨기기":`합계에서 뺀 내역 ${off.length}건 보기`}</button>`+h;
   $("items").innerHTML=h;drawBulk()}
 function drawPace(){

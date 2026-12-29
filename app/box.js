@@ -19,12 +19,15 @@ export class Box extends DurableObject{
     this.sql.exec("CREATE TABLE rows(id TEXT PRIMARY KEY,at INTEGER,data TEXT,rev INTEGER,gone INTEGER)");
     this.sql.exec("CREATE INDEX rows_at ON rows(at,id)");
     this.sql.exec("INSERT INTO box VALUES(?,?,?,?,NULL,NULL)",b.read,b.add_,b.pub,b.priv);return true}
-  open(read){const b=this.info();return b&&b.read===read?{pub:b.pub,priv:b.priv,meta:b.meta,last:b.last}:null}
+  open(read){const b=this.info();return b&&b.read===read?{pub:b.pub,priv:b.priv,meta:b.meta,last:b.last&&Math.abs(b.last),bad:b.last<0}:null}
   door(add_){const b=this.info();return b&&b.add_===add_?b.pub:null}
-  seen(){this.sql.exec("UPDATE box SET last=?",Date.now())}
+  // 마지막으로 알림이 온 시각. 내용이나 모양이 잘못됐으면 음수로 적어 앱에서 알려준다
+  seen(ok){this.sql.exec("UPDATE box SET last=?",ok?Date.now():-Date.now())}
   insert(id,data){
+    // 알림마다 전체를 훑지 않게, 지운 줄만 모은 색인을 쓰고 줄 번호가 한도를 넘었을 때만 센다
+    this.sql.exec("CREATE INDEX IF NOT EXISTS rows_gone ON rows(gone) WHERE gone IS NOT NULL");
     this.sql.exec("DELETE FROM rows WHERE gone<?",Date.now()-KEEP_GONE);
-    if(this.sql.exec("SELECT count(*) n FROM rows").one().n>=MAX_ROWS)return null;
+    if(this.sql.exec("SELECT max(rowid) n FROM rows").one().n>=MAX_ROWS&&this.sql.exec("SELECT count(*) n FROM rows").one().n>=MAX_ROWS)return null;
     const at=Date.now();this.sql.exec("INSERT INTO rows VALUES(?,?,?,1,NULL)",id,at,data);return{id,at,rev:1}}
   list(since,at,id){
     const r=this.sql.exec("SELECT id,at,data,rev FROM rows WHERE gone IS NULL AND at>=? AND (at<? OR (at=? AND id<?)) ORDER BY at DESC,id DESC LIMIT ?",since,at,at,id,PAGE+1).toArray();
@@ -32,7 +35,8 @@ export class Box extends DurableObject{
   one(id){return this.sql.exec("SELECT id,at,data,rev FROM rows WHERE id=?",id).toArray()[0]||null}
   put(id,data,rev){return this.sql.exec("UPDATE rows SET data=?,rev=rev+1 WHERE id=? AND rev=?",data,id,rev).rowsWritten>0}
   gone(id,on){return this.sql.exec("UPDATE rows SET gone=? WHERE id=?",on?Date.now():null,id).rowsWritten>0}
-  meta(data){this.sql.exec("UPDATE box SET meta=?",data)}
+  // was 는 고치기 전에 읽은 값. 그 사이 다른 기기가 바꿨으면 덮어쓰지 않는다
+  meta(data,was){if(was!==undefined&&was!==this.info().meta)return false;this.sql.exec("UPDATE box SET meta=?",data);return true}
   async wipe(){await this.ctx.storage.deleteAll()}
 }
 
@@ -46,10 +50,13 @@ async function seal(pub,id,text){
   const all=new Uint8Array(77+ct.length);all.set(mine);all.set(iv,65);all.set(ct,77);return"p."+b64(all)}
 
 /* 단축어가 보낸 "앱|제목|본문". 노션용 단축어와 같은 방법으로 나눈다 */
-function parts(raw){
-  let t=raw;try{const j=JSON.parse(raw);if(typeof j==="string")t=j;else if(j&&typeof j==="object")t=typeof j.text==="string"?j.text:Object.values(j).find(v=>typeof v==="string")??""}catch{}
-  t=t.replace(/[\n\r\t"\\]+/g," | ");
-  const i=t.indexOf("|");return{app:(i<0?t:t.slice(0,i)).trim().slice(0,100),body:(i<0?"":t.slice(i+1)).trim().slice(0,2000)}}
+async function parts(raw,type){
+  let t=raw;
+  if(/^multipart\/form-data/i.test(type))try{t=[...(await new Response(raw,{headers:{"content-type":type}}).formData()).values()].find(v=>typeof v==="string")??""}catch{}
+  else try{const j=JSON.parse(raw);if(typeof j==="string")t=j;else if(j&&typeof j==="object")t=typeof j.text==="string"?j.text:Object.values(j).find(v=>typeof v==="string")??""}catch{}
+  const ok=t.includes("|"); // 본문만 넣은 알림도 버리지 않고 저장하되, 모양이 다르다고 표시한다
+  t=(ok?t:t.trim()&&"|"+t).replace(/[\n\r\t"\\]+/g," | ");
+  const i=t.indexOf("|");return{ok,app:(i<0?t:t.slice(0,i)).trim().slice(0,100),body:(i<0?"":t.slice(i+1)).trim().slice(0,2000)}}
 
 const KEY=/^([0-9a-f]{32})\.([0-9a-f]{32,64})$/,ROW=/^rows\/([0-9a-f]{32})$/,DATA=/^k\.[A-Za-z0-9+/=]{20,30000}$/,B64=/^[A-Za-z0-9+/=]{40,1000}$/;
 const slow=async(l,key)=>l?!(await l.limit({key})).success:false;
@@ -63,9 +70,10 @@ export async function box(req,env,url){
     if(await slow(env.ADD_LIMIT,k[1]))return out(429,{message:"요청이 많음"});
     const b=at(k[1]),pub=await b.door(await sha(k[2]));if(!pub)return out(404,{message:"없는 주소"});
     const raw=await req.text();if(raw.length>2e4)return out(413,{message:"너무 큰 요청"});
-    const p=parts(raw);
+    const p=await parts(raw,req.headers.get("content-type")||"");
     if(p.body.replace(/[|\s]/g,"")){const id=crypto.randomUUID().replace(/-/g,"");if(!await b.insert(id,await seal(pub,id,JSON.stringify({"앱":p.app||"알림","알림 원문":p.body}))))return out(507,{message:"저장 공간이 가득 참"})}
-    await b.seen();return out(200,{ok:true})}
+    else if(!p.ok){await b.seen(false);return out(400,{message:"내용이 비어 있음. 본문의 text 값에 앱|제목|본문 텍스트를 넣어 주세요"})}
+    await b.seen(p.ok);return out(200,{ok:true})}
   const k=(req.headers.get("x-box")||"").match(KEY);if(!k)return out(401,{message:"코드 없음"});
   const b=at(k[1]),read=await sha(k[2]);
   let body={};if(m!=="GET"&&m!=="DELETE"){const t=await req.text();if(t.length>3e5)return out(413,{message:"너무 큰 요청"});try{body=JSON.parse(t)||{}}catch{return out(400,{message:"잘못된 요청"})}}
@@ -77,7 +85,7 @@ export async function box(req,env,url){
   if(!await b.can("read",read))return out(401,{message:"없는 코드"});
   if(m==="GET"&&path==="rows"){const q=url.searchParams,c=(q.get("cursor")||"").match(/^(\d{1,15})\.([0-9a-f]{32})$/);return out(200,await b.list(+q.get("since")||0,c?+c[1]:9e15,c?c[2]:""))}
   if(m==="POST"&&path==="rows"){if(!/^[0-9a-f]{32}$/.test(body.id)||!DATA.test(body.data))return out(400,{message:"잘못된 요청"});if(await b.one(body.id))return out(409,{message:"이미 있음"});const r=await b.insert(body.id,body.data);return r?out(200,r):out(507,{message:"저장 공간이 가득 참"})}
-  if(m==="PUT"&&path==="meta"){if(!/^k\.[A-Za-z0-9+/=]{20,280000}$/.test(body.data))return out(400,{message:"잘못된 요청"});await b.meta(body.data);return out(200,{ok:true})}
+  if(m==="PUT"&&path==="meta"){if(!/^k\.[A-Za-z0-9+/=]{20,280000}$/.test(body.data))return out(400,{message:"잘못된 요청"});return await b.meta(body.data,body.was)?out(200,{ok:true}):out(409,{message:"다른 곳에서 먼저 고침"})}
   if(m==="DELETE"&&path==="all"){await b.wipe();return out(200,{ok:true})}
   const id=path.match(ROW)?.[1];if(!id)return out(404,{message:"없는 주소"});
   if(m==="GET"){const r=await b.one(id);return r?out(200,r):out(404,{message:"없는 내역"})}

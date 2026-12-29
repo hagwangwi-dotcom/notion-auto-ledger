@@ -14,6 +14,16 @@ T("알림은 잠겨서 저장된다",async()=>{
   for(const t of["예시카드|승인|4,500원\n예시카페",JSON.stringify({text:"예시은행|출금|9,000원 예시분식"})])assert.equal((await add(t)).s,200);
   const{j}=await call("GET","rows?since=0");assert.equal(j.rows.length,2);assert.ok(j.rows.every(r=>r.data.startsWith("p.")));assert.ok(!JSON.stringify(j).includes("예시"))});
 T("빈 알림은 시각만 남긴다",async()=>{assert.equal((await add("||")).s,200);assert.equal((await call("GET","rows")).j.rows.length,2);assert.ok((await call("GET","info")).j.last>0)});
+T("모양이 다른 알림은 알려준다",async()=>{
+  const n=async()=>(await call("GET","rows")).j.rows.length,bad=async()=>(await call("GET","info")).j.bad,a=await n();
+  for(const t of["","{}",JSON.stringify({text:""})]){assert.equal((await add(t)).s,400);assert.equal(await bad(),true)}assert.equal(await n(),a);
+  assert.equal((await add("||")).s,200);assert.equal(await bad(),false);
+  assert.equal((await add(JSON.stringify({text:"4,500원 예시카페 승인"}))).s,200);assert.equal(await bad(),true);assert.equal(await n(),a+1);
+  const f=new FormData();f.set("text","예시카드|승인|4,500원 예시카페");assert.equal((await fetch(U+"/box/add/"+B.id+"."+B.add,{method:"POST",body:f})).status,200);assert.equal(await bad(),false);assert.equal(await n(),a+2);
+  for(const r of(await call("GET","rows")).j.rows.slice(0,2))await call("PATCH","rows/"+r.id,{gone:true})});
+T("다른 기기가 먼저 바꾼 설정은 덮어쓰지 않는다",async()=>{
+  const was=(await call("GET","info")).j.meta,E=D.slice(0,-4)+"eHh4";
+  assert.equal((await call("PUT","meta",{data:D,was})).s,200);assert.equal((await call("PUT","meta",{data:E,was})).s,409);assert.equal((await call("GET","info")).j.meta,D);assert.equal((await call("PUT","meta",{data:E,was:D})).s,200)});
 T("추가 열쇠로는 읽을 수 없고, 틀린 열쇠는 막힌다",async()=>{
   for(const k of[B.id+"."+B.add,B.id+"."+h(32),h(16)+"."+B.read])for(const[m,p,b]of[["GET","info"],["GET","rows"],["DELETE","all"],["PUT","meta",{data:D}]])assert.equal((await call(m,p,b,k)).s,401);
   assert.equal((await add("a|b|c",B.id+"."+h(16))).s,404);assert.equal((await call("GET","rows",undefined,"")).s,401)});
