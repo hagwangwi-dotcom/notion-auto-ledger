@@ -90,6 +90,7 @@ const downloads={async save({filename,data}){
   if(matchMedia("(pointer:coarse)").matches&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}
   const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4)}};
 
+window.LEDGER_DOWNLOADS=downloads;
 const ready=!!(token&&dbId);
 window.claude={use:n=>ready?Promise.resolve({mcp,db:{doc:()=>doc},downloads}[n]||null):new Promise(()=>{})};
 
@@ -111,6 +112,7 @@ async function finish(d,tk){
   location.reload()}
 const msg=e=>({needs_reauth:"노션이 이 토큰을 받아주지 않았어요. 토큰을 다시 복사해 붙여넣어 주세요.",network:"인터넷에 연결되지 않았어요. 연결을 확인하고 다시 눌러 주세요.",rate_limited:"요청이 많아 잠시 막혔어요. 1분 뒤 다시 눌러 주세요.",storage:"이 브라우저가 저장을 막고 있어요. 개인정보 보호 모드를 끄고 다시 해 주세요.",tool_error:"표를 고칠 권한이 없어요. 노션 연결 설정에서 ‘콘텐츠 업데이트’와 ‘콘텐츠 입력’을 켜 주세요."}[e.code]||"노션에서 응답을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.");
 addEventListener("DOMContentLoaded",()=>{
+  if(window.LEDGER_BOX)return; // 노션 없이 쓰는 중
   if(ready){$("srcLink").href="https://app.notion.com/p/"+dbId;
     $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 노션에 있는 내역은 그대로 남아요."))return;try{localStorage.clear()}catch{}location.reload()};
     const f=ls("firstNames");

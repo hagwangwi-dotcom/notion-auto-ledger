@@ -89,11 +89,13 @@ function rebuild(){rows=raws.filter(r=>plain(r["앱"])!=="가계부 앱 설정")
 /* ---------- 노션 ---------- */
 const unwrap=r=>{let p=r?.payload??r?.structuredContent;if(p==null)p=r?.content?.find(c=>c.type==="text")?.text;return typeof p==="string"?JSON.parse(p):p};
 const ASK="노션 사용을 허용해야 내역을 볼 수 있어요. 새로 고침을 눌러 다시 허용해 주세요.",LINK="이 계정에 노션이 연결돼 있지 않아요. 설정에서 연결을 끊고 다시 연결해 주세요.";
-const why=e=>({needs_reauth:"노션 토큰이 바뀌었거나 지워졌어요. 설정에서 연결을 끊고 새 토큰으로 다시 연결해 주세요.",server_not_connected:LINK,server_not_found:LINK,approval_required:ASK,consent_required:ASK,not_granted:ASK,rate_limited:"요청이 많아 잠시 막혔어요. 1분 뒤 다시 불러와 주세요.",tool_error:"노션이 요청을 거절했어요. 가계부 표가 그대로 있는지 확인해 주세요."}[e?.code]||"노션에서 응답을 받지 못했어요. 인터넷을 확인하고 다시 불러와 주세요.");
+const BOX=!!window.LEDGER_BOX,SRV=BOX?"서버":"노션",BIN=BOX?"지운 직후에만 ‘되돌리기’로 살릴 수 있어요.":"노션 휴지통으로 옮겨져서 30일 안에는 되살릴 수 있어요.";
+const BOXERR={needs_reauth:"이 코드로 만든 가계부를 찾지 못했어요. 설정에서 연결을 끊고 코드를 다시 넣어 주세요.",tool_error:"서버가 요청을 거절했어요. 다시 불러온 뒤 해 보세요.",full:"저장 공간이 가득 찼어요."};
+const why=e=>(BOX&&BOXERR[e?.code])||({needs_reauth:"노션 토큰이 바뀌었거나 지워졌어요. 설정에서 연결을 끊고 새 토큰으로 다시 연결해 주세요.",server_not_connected:LINK,server_not_found:LINK,approval_required:ASK,consent_required:ASK,not_granted:ASK,rate_limited:"요청이 많아 잠시 막혔어요. 1분 뒤 다시 불러와 주세요.",tool_error:"노션이 요청을 거절했어요. 가계부 표가 그대로 있는지 확인해 주세요."}[e?.code]||SRV+"에서 응답을 받지 못했어요. 인터넷을 확인하고 다시 불러와 주세요.");
 const say=(t,retry)=>{$("statusT").textContent=t;$("retry").hidden=!retry;$("status").hidden=!t};
 let fromCache=false,toastT;function toast(t,undo){const el=$("toast"),b=el.lastElementChild;el.firstElementChild.textContent=t;b.hidden=!undo;b.onclick=()=>{el.hidden=true;undo()};el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,undo?7000:3000)}
 async function load(){
-  if(!mcp||loading)return;loading=true;$("reload").disabled=true;if(!rows.length)say("노션에서 내역을 불러오고 있어요…");
+  if(!mcp||loading)return;loading=true;$("reload").disabled=true;if(!rows.length)say(SRV+"에서 내역을 불러오고 있어요…");
   try{const got=[];let cursor;
     for(let i=0;i<40;i++){
       const data={mode:"rows",data_source_url:SRC,limit:100,filter_properties:COLS,filter:{type:"group",operator:"and",filters:[{type:"property",property:"기록 시각",propertyType:"created_time",operator:"date_is_on_or_after",value:{type:"exact",value:dk(since)}}]},sort:[{property:"기록 시각",direction:"descending"}]};
@@ -322,7 +324,7 @@ $("edit").addEventListener("submit",async e=>{
   e.preventDefault();const f=form(),x=editing,p={},bad=t=>{$("eErr").textContent=t};
   if(!f.amount){bad("금액을 적어 주세요.");$("eAmount").focus();return}if(!f.name){bad("가맹점이나 내용을 적어 주세요.");$("eName").focus();return}if(!f.date){bad("날짜를 골라 주세요.");return}
   const used=extra.reduce((s,p)=>s+p.v,0);extra=extra.filter(p=>p.v>0);f.split=extra.map(p=>p.c+":"+p.v).join(",");if(f.type==="지출"&&extra.length&&used>=f.amount){bad("나눈 금액이 전체 금액보다 작아야 해요.");return}
-  if(!mcp){bad("노션에 연결되지 않아 저장할 수 없어요.");return}
+  if(!mcp){bad(SRV+"에 연결되지 않아 저장할 수 없어요.");return}
   const ch=k=>!x||f[k]!==opened[k];
   if(ch("name"))p["가맹점 수정"]=f.name;if(ch("amount")||x?.state==="check"||x?.state==="off"&&!x.off&&!f.off)p["금액 수정"]=f.amount;if(ch("type"))p["종류"]=f.type;if(f.type==="지출"&&(ch("cat")&&f.cat))p["분류 수정"]=f.cat;if(ch("memo"))p["메모"]=f.memo;if(x?ch("judge"):f.judge)p["돈 평가"]=f.judge||null;
   if(f.type==="지출"&&(ch("split")||extra.length&&(ch("cat")||ch("amount"))))p["분류 나누기"]=extra.length?[{c:f.cat||guess(f.name),v:f.amount-used},...extra].map(q=>`${q.c}:${q.v}`).join(", "):null;
@@ -371,7 +373,7 @@ document.addEventListener("click",async e=>{
   else if(d.bulk==="cat"){$("bCats").innerHTML=CATS.map(c=>`<button type="button" data-bcat="${esc(c)}">${esc(c)}</button>`).join("");$("dlg2").showModal()}
   else if(d.bcat){$("dlg2").close();bulk([...sel],x=>x.type==="수입"?null:change(x.id,{"분류 수정":d.bcat,"분류 나누기":null}),`‘${d.bcat}’ 분류로 바꿨어요`)}
   else if(d.bulk==="off")bulk([...sel],x=>change(x.id,{"합계 제외":"__YES__"}),"합계에서 뺐어요")
-  else if(d.bulk==="del"){if(confirm(`${sel.size}건을 지울까요? 노션 휴지통으로 옮겨져서 30일 안에는 되살릴 수 있어요.`))bulk([...sel],trash,"지웠어요")}
+  else if(d.bulk==="del"){if(confirm(`${sel.size}건을 지울까요? ${BIN}`))bulk([...sel],trash,"지웠어요")}
   else if(d.bulk==="x"){sel=null;draw()}
   else if(d.delcat){const c=prefs.cats.find(c=>c.n===d.delcat);if(await savePrefs(n=>{n.cats=n.cats.filter(c=>c.n!==d.delcat)}))toast("분류를 지웠어요. 이미 정한 내역은 그대로예요",()=>savePrefs(n=>{(n.cats??=[]).push(c)}))}
   else if(d.id){const x=rows.find(r=>r.id===d.id);if(x)openEdit(x)}
@@ -386,7 +388,7 @@ let jx=null;$("judge").addEventListener("touchstart",e=>{const c=e.target.closes
 $("judge").addEventListener("touchmove",e=>{if(!jx)return;const dx=e.touches[0].clientX-jx.x,dy=e.touches[0].clientY-jx.y;if(!jx.d&&Math.abs(dy)>Math.abs(dx)){jx=null;return}jx.d=dx;jx.c.style.transform=`translateX(${dx}px)`;jx.c.dataset.go=dx>80?"good":dx<-80?"bad":""},{passive:true});
 for(const t of["touchend","touchcancel"])$("judge").addEventListener(t,()=>{if(!jx)return;const{c,d}=jx;jx=null;if(t==="touchend"&&Math.abs(d)>80)judge(c.dataset.jid,d>0?GOOD:BAD);else{c.style.transform="";c.dataset.go=""}});
 let tx=null;$("hero").addEventListener("touchstart",e=>{tx=[e.touches[0].clientX,e.touches[0].clientY]},{passive:true});$("hero").addEventListener("touchend",e=>{if(!tx)return;const dx=e.changedTouches[0].clientX-tx[0],dy=e.changedTouches[0].clientY-tx[1];tx=null;if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy)){if(dx>0)go(shift(month,-1));else if(!isNow())go(shift(month,1))}},{passive:true});
-$("prev").onclick=()=>go(shift(month,-1));$("next").onclick=()=>go(shift(month,1));$("monthBtn").onclick=()=>go(pm(new Date()));$("reload").onclick=()=>{side(false);load()};$("retry").onclick=()=>{say("노션에서 내역을 불러오고 있어요…");load()};$("menu").onclick=()=>side(true);$("sideX").onclick=$("shade").onclick=()=>side(false);document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("dlg").open)side(false)});let sx=null;$("side").addEventListener("touchstart",e=>{sx=e.touches[0].clientX},{passive:true});$("side").addEventListener("touchend",e=>{if(sx!==null&&sx-e.changedTouches[0].clientX>60)side(false);sx=null},{passive:true});$("add").onclick=()=>openEdit(null);$("eClose").onclick=()=>$("dlg").close();$("eye").onclick=()=>hideAmt(!document.body.classList.contains("hide-amt"));
+$("prev").onclick=()=>go(shift(month,-1));$("next").onclick=()=>go(shift(month,1));$("monthBtn").onclick=()=>go(pm(new Date()));$("reload").onclick=()=>{side(false);load()};$("retry").onclick=()=>{say(SRV+"에서 내역을 불러오고 있어요…");load()};$("menu").onclick=()=>side(true);$("sideX").onclick=$("shade").onclick=()=>side(false);document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("dlg").open)side(false)});let sx=null;$("side").addEventListener("touchstart",e=>{sx=e.touches[0].clientX},{passive:true});$("side").addEventListener("touchend",e=>{if(sx!==null&&sx-e.changedTouches[0].clientX>60)side(false);sx=null},{passive:true});$("add").onclick=()=>openEdit(null);$("eClose").onclick=()=>$("dlg").close();$("eye").onclick=()=>hideAmt(!document.body.classList.contains("hide-amt"));
 $("find").onclick=()=>{finding=$("q").hidden;$("q").value="";if(!finding)fcat="";drawList();if(finding)$("q").focus()};$("segList").onclick=()=>{view="list";drawList()};$("segCal").onclick=()=>{view="cal";drawList()};$("q").oninput=drawList;
 $("fixedForm").addEventListener("submit",async e=>{e.preventDefault();const a=toNum($("fxAmount").value);if(!a){toast("금액을 적어 주세요.");return}
   if(await savePrefs(n=>{(n.fixed??=[]).push({id:"f"+Date.now(),name:$("fxName").value.trim(),amount:a,day:+$("fxDay").value})})){e.target.reset();$("fxBox").open=false;toast("고정지출을 추가했어요")}});
@@ -403,7 +405,7 @@ $("eShareX").onclick=()=>{dep.clear();nShare=1;applyShare()};
 $("eDeps").addEventListener("change",e=>{const id=e.target.dataset.dep;if(!id)return;e.target.checked?dep.add(id):dep.delete(id);nShare=1;const back=rows.filter(y=>dep.has(y.id)).reduce((s,y)=>s+y.amount,0);if(back>=base){dep.delete(id);$("eErr").textContent="묶은 입금이 결제 금액보다 크거나 같아요.";drawShare();return}$("eErr").textContent="";applyShare()});
 $("eSplitAdd").onclick=()=>{extra.push({c:CATS.find(c=>c!==eCat&&!extra.some(p=>p.c===c))||"기타",v:0});drawSplit();$("eSplits").lastElementChild.querySelector("input").focus()};
 $("eSplits").addEventListener("input",e=>{const i=e.target.dataset.spv;if(i!==undefined){extra[i].v=toNum(e.target.value);drawSplit()}});$("eSplits").addEventListener("change",e=>{const i=e.target.dataset.spc;if(i!==undefined)extra[i].c=e.target.value});
-$("eDel").onclick=async()=>{const x=editing;if(!confirm(`‘${x.name}’ 내역을 지울까요? 노션 휴지통으로 옮겨져서 30일 안에는 되살릴 수 있어요.`))return;try{const u=await trash(x);$("dlg").close();toast("지웠어요",u)}catch(err){$("eErr").textContent=why(err)}};
+$("eDel").onclick=async()=>{const x=editing;if(!confirm(`‘${x.name}’ 내역을 지울까요? ${BIN}`))return;try{const u=await trash(x);$("dlg").close();toast("지웠어요",u)}catch(err){$("eErr").textContent=why(err)}};
 $("b2X").onclick=()=>$("dlg2").close();
 $("catForm").addEventListener("submit",async e=>{e.preventDefault();const n=$("ncName").value.trim(),w=$("ncWords").value.split(",").map(t=>t.trim()).filter(Boolean).slice(0,20);if(!n||/[,:]/.test(n)){toast("분류 이름에는 쉼표와 콜론을 쓸 수 없어요");return}if([...CATS,"수입"].includes(n)){toast("이미 있는 분류예요");return}if(await savePrefs(p=>{(p.cats??=[]).push({n,w})})){e.target.reset();document.activeElement?.blur();toast("분류를 만들었어요")}});
 $("startDay").onchange=async e=>{const v=+e.target.value,cur=isNow();e.target.blur();if(await savePrefs(n=>{n.startDay=v})){if(cur)month=pm(new Date());day="";draw();toast(v===1?"매달 1일부터 계산해요":`매달 ${v}일부터 한 달로 계산해요`)}};
@@ -420,7 +422,7 @@ const hot=window.claude?.hot,boot=s=>{if(TABS[s?.tab]){tab=s.tab;view=s.view||"l
 hot?.snapshot?.(()=>({tab,view,month:mk(month),id:editing?.id,draft:$("dlg").open?form():null}));
 if(hot?.ready)hot.ready(boot);else boot(hot?.data);
 const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
-use("mcp").then(m=>{mcp=m;if(m){fromCache=cached();if(fromCache){say("");draw()}load()}else say("이 화면에서는 노션에 연결할 수 없어요.")});
+use("mcp").then(m=>{mcp=m;if(m){fromCache=cached();if(fromCache){say("");draw()}load()}else say("이 화면에서는 "+SRV+"에 연결할 수 없어요.")});
 use("db").then(async d=>{db=d;if(!d)return;const get=async()=>{try{const s=await d.doc("prefs/main").get();if(s.metadata?.fromCache&&!s.exists)throw 0;if(s.exists){const cur=isNow();prefs=structuredClone(s.data());if(cur)month=pm(new Date())}if(prefs.color)setColor(prefs.color);prefsOk=true;draw()}catch{return false}return true};if(!await get())setTimeout(get,3000)});
 use("downloads").then(d=>{dl=d;$("csv").hidden=!d;$("csvNo").hidden=!!d});
 }

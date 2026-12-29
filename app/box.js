@@ -1,0 +1,86 @@
+/* 노션 없이 쓰는 사람의 내역을 보관하는 곳. 사람마다 저장 공간(Box)이 따로 있다.
+   - 내역과 설정은 암호화된 글자로만 저장한다. 푸는 열쇠는 사용자의 코드에서 나오고, 코드는 여기로 오지 않는다.
+   - 단축어가 보낸 알림만 잠깐 원문으로 들어온다. 받자마자 공개키로 잠그고 원문은 저장하지도, 기록에 남기지도 않는다.
+   - 단축어 주소에 든 열쇠로는 내역을 추가만 할 수 있고 읽을 수 없다. */
+import{DurableObject}from"cloudflare:workers";
+const MAX_ROWS=20000,KEEP_GONE=30*864e5,PAGE=300;
+const out=(status,o)=>new Response(JSON.stringify(o),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+const enc=new TextEncoder(),b64=u=>{let s="";for(const x of u)s+=String.fromCharCode(x);return btoa(s)};
+const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(s)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+
+export class Box extends DurableObject{
+  constructor(ctx,env){super(ctx,env);this.sql=ctx.storage.sql}
+  // 없는 주소로 온 요청 때문에 빈 저장 공간이 생기지 않도록, 표는 create 에서만 만든다
+  info(){return this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='box'").toArray().length?this.sql.exec("SELECT * FROM box").toArray()[0]||null:null}
+  can(kind,hash){const b=this.info();return !!b&&b[kind]===hash}
+  create(b){
+    if(this.info())return false;
+    this.sql.exec("CREATE TABLE box(read TEXT,add_ TEXT,pub TEXT,priv TEXT,meta TEXT,last INTEGER)");
+    this.sql.exec("CREATE TABLE rows(id TEXT PRIMARY KEY,at INTEGER,data TEXT,rev INTEGER,gone INTEGER)");
+    this.sql.exec("CREATE INDEX rows_at ON rows(at,id)");
+    this.sql.exec("INSERT INTO box VALUES(?,?,?,?,NULL,NULL)",b.read,b.add_,b.pub,b.priv);return true}
+  open(read){const b=this.info();return b&&b.read===read?{pub:b.pub,priv:b.priv,meta:b.meta,last:b.last}:null}
+  door(add_){const b=this.info();return b&&b.add_===add_?b.pub:null}
+  seen(){this.sql.exec("UPDATE box SET last=?",Date.now())}
+  insert(id,data){
+    this.sql.exec("DELETE FROM rows WHERE gone<?",Date.now()-KEEP_GONE);
+    if(this.sql.exec("SELECT count(*) n FROM rows").one().n>=MAX_ROWS)return null;
+    const at=Date.now();this.sql.exec("INSERT INTO rows VALUES(?,?,?,1,NULL)",id,at,data);return{id,at,rev:1}}
+  list(since,at,id){
+    const r=this.sql.exec("SELECT id,at,data,rev FROM rows WHERE gone IS NULL AND at>=? AND (at<? OR (at=? AND id<?)) ORDER BY at DESC,id DESC LIMIT ?",since,at,at,id,PAGE+1).toArray();
+    return{rows:r.slice(0,PAGE),more:r.length>PAGE}}
+  one(id){return this.sql.exec("SELECT id,at,data,rev FROM rows WHERE id=?",id).toArray()[0]||null}
+  put(id,data,rev){return this.sql.exec("UPDATE rows SET data=?,rev=rev+1 WHERE id=? AND rev=?",data,id,rev).rowsWritten>0}
+  gone(id,on){return this.sql.exec("UPDATE rows SET gone=? WHERE id=?",on?Date.now():null,id).rowsWritten>0}
+  meta(data){this.sql.exec("UPDATE box SET meta=?",data)}
+  async wipe(){await this.ctx.storage.deleteAll()}
+}
+
+/* 공개키로 잠근다. app/public/box.js 의 unseal 과 짝이다 */
+async function seal(pub,id,text){
+  const P={name:"ECDH",namedCurve:"P-256"},to=await crypto.subtle.importKey("raw",Uint8Array.from(atob(pub),c=>c.charCodeAt(0)),P,false,[]);
+  const me=await crypto.subtle.generateKey(P,true,["deriveBits"]),mine=new Uint8Array(await crypto.subtle.exportKey("raw",me.publicKey));
+  const bits=await crypto.subtle.deriveBits({name:"ECDH",public:to},me.privateKey,256),h=await crypto.subtle.importKey("raw",bits,"HKDF",false,["deriveKey"]);
+  const k=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:mine,info:enc.encode("row")},h,{name:"AES-GCM",length:256},false,["encrypt"]);
+  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(id)},k,enc.encode(text)));
+  const all=new Uint8Array(77+ct.length);all.set(mine);all.set(iv,65);all.set(ct,77);return"p."+b64(all)}
+
+/* 단축어가 보낸 "앱|제목|본문". 노션용 단축어와 같은 방법으로 나눈다 */
+function parts(raw){
+  let t=raw;try{const j=JSON.parse(raw);if(typeof j==="string")t=j;else if(j&&typeof j==="object")t=typeof j.text==="string"?j.text:Object.values(j).find(v=>typeof v==="string")??""}catch{}
+  t=t.replace(/[\n\r\t"\\]+/g," | ");
+  const i=t.indexOf("|");return{app:(i<0?t:t.slice(0,i)).trim().slice(0,100),body:(i<0?"":t.slice(i+1)).trim().slice(0,2000)}}
+
+const KEY=/^([0-9a-f]{32})\.([0-9a-f]{32,64})$/,ROW=/^rows\/([0-9a-f]{32})$/,DATA=/^k\.[A-Za-z0-9+/=]{20,30000}$/,B64=/^[A-Za-z0-9+/=]{40,1000}$/;
+const slow=async(l,key)=>l?!(await l.limit({key})).success:false;
+export async function box(req,env,url){
+  const path=url.pathname.slice(5),m=req.method,origin=req.headers.get("origin");
+  if(origin&&origin!==url.origin)return out(403,{message:"다른 사이트에서 온 요청"});
+  if(+req.headers.get("content-length")>3e5)return out(413,{message:"너무 큰 요청"});
+  const at=k=>env.BOX.get(env.BOX.idFromName(k));
+  if(path.startsWith("add/")){
+    const k=path.slice(4).match(KEY);if(!k||m!=="POST")return out(404,{message:"없는 주소"});
+    if(await slow(env.ADD_LIMIT,k[1]))return out(429,{message:"요청이 많음"});
+    const b=at(k[1]),pub=await b.door(await sha(k[2]));if(!pub)return out(404,{message:"없는 주소"});
+    const raw=await req.text();if(raw.length>2e4)return out(413,{message:"너무 큰 요청"});
+    const p=parts(raw);
+    if(p.body.replace(/[|\s]/g,"")){const id=crypto.randomUUID().replace(/-/g,"");if(!await b.insert(id,await seal(pub,id,JSON.stringify({"앱":p.app||"알림","알림 원문":p.body}))))return out(507,{message:"저장 공간이 가득 참"})}
+    await b.seen();return out(200,{ok:true})}
+  const k=(req.headers.get("x-box")||"").match(KEY);if(!k)return out(401,{message:"코드 없음"});
+  const b=at(k[1]),read=await sha(k[2]);
+  let body={};if(m!=="GET"&&m!=="DELETE"){const t=await req.text();if(t.length>3e5)return out(413,{message:"너무 큰 요청"});try{body=JSON.parse(t)||{}}catch{return out(400,{message:"잘못된 요청"})}}
+  if(m==="POST"&&path==="new"){
+    if(await slow(env.NEW_LIMIT,req.headers.get("cf-connecting-ip")||"-"))return out(429,{message:"요청이 많음"});
+    if(!/^[0-9a-f]{64}$/.test(body.add)||!B64.test(body.pub)||!DATA.test(body.priv))return out(400,{message:"잘못된 요청"});
+    return await b.create({read,add_:body.add,pub:body.pub,priv:body.priv})?out(200,{ok:true}):out(409,{message:"이미 있음"})}
+  if(m==="GET"&&path==="info"){const i=await b.open(read);return i?out(200,i):out(401,{message:"없는 코드"})}
+  if(!await b.can("read",read))return out(401,{message:"없는 코드"});
+  if(m==="GET"&&path==="rows"){const q=url.searchParams,c=(q.get("cursor")||"").match(/^(\d{1,15})\.([0-9a-f]{32})$/);return out(200,await b.list(+q.get("since")||0,c?+c[1]:9e15,c?c[2]:""))}
+  if(m==="POST"&&path==="rows"){if(!/^[0-9a-f]{32}$/.test(body.id)||!DATA.test(body.data))return out(400,{message:"잘못된 요청"});if(await b.one(body.id))return out(409,{message:"이미 있음"});const r=await b.insert(body.id,body.data);return r?out(200,r):out(507,{message:"저장 공간이 가득 참"})}
+  if(m==="PUT"&&path==="meta"){if(!/^k\.[A-Za-z0-9+/=]{20,280000}$/.test(body.data))return out(400,{message:"잘못된 요청"});await b.meta(body.data);return out(200,{ok:true})}
+  if(m==="DELETE"&&path==="all"){await b.wipe();return out(200,{ok:true})}
+  const id=path.match(ROW)?.[1];if(!id)return out(404,{message:"없는 주소"});
+  if(m==="GET"){const r=await b.one(id);return r?out(200,r):out(404,{message:"없는 내역"})}
+  if(m==="PATCH"&&typeof body.gone==="boolean")return await b.gone(id,body.gone)?out(200,{ok:true}):out(404,{message:"없는 내역"});
+  if(m==="PATCH"&&DATA.test(body.data)&&Number.isInteger(body.rev))return await b.put(id,body.data,body.rev)?out(200,{ok:true}):out(409,{message:"다른 곳에서 먼저 고침"});
+  return out(400,{message:"잘못된 요청"})}

@@ -1,10 +1,13 @@
 /* 화면 파일은 public/ 에서 그대로 나가고, /api/* 요청만 여기로 온다.
    브라우저가 노션에 바로 요청할 수 없어서 대신 전달만 한다. 토큰과 내역은 저장하지도, 기록에 남기지도 않는다. */
+import{box}from"./box.js";
+export{Box}from"./box.js"; // 노션 없이 쓰는 사람의 내역 보관. 아래 노션 전달과 섞지 않는다
 const ID="[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}";
 const ALLOW=[["POST","search"],["GET",`databases/${ID}`],["PATCH",`databases/${ID}`],["POST",`databases/${ID}/query`],["POST","pages"],["PATCH",`pages/${ID}`],["GET",`blocks/${ID}`],["PATCH",`blocks/${ID}`],["GET",`blocks/${ID}/children`]].map(([m,p])=>[m,new RegExp(`^${p}$`)]);
 const out=(status,body,extra={})=>new Response(body,{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff",...extra}});
 export default{async fetch(req,env){
   const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,"");
+  if(url.pathname.startsWith("/box/"))return box(req,env,url);
   if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);
   if(!ALLOW.some(([m,p])=>m===req.method&&p.test(path)))return out(404,'{"message":"없는 주소"}');
   const origin=req.headers.get("origin"),token=req.headers.get("x-notion-token")||"";

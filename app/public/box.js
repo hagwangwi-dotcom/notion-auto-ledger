@@ -1,0 +1,91 @@
+/* 노션 없이 쓰기. 내역은 서버에 암호화해서 두고, 이 기기의 코드로만 푼다. 코드는 서버로 보내지 않는다.
+   app.js 가 노션에 하던 요청(불러오기, 고치기, 추가, 지우기)을 그대로 받아 대신 처리한다. 서버 쪽은 app/box.js */
+(()=>{
+const $=id=>document.getElementById(id),ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{return null}};
+const S=crypto.subtle,E=new TextEncoder(),D=new TextDecoder(),hex=u=>[...new Uint8Array(u)].map(x=>x.toString(16).padStart(2,"0")).join("");
+const b64=u=>{let s="";for(const x of new Uint8Array(u))s+=String.fromCharCode(x);return btoa(s)},un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const fail=(code,status)=>Object.assign(new Error(code),{code,status}),EC={name:"ECDH",namedCurve:"P-256"};
+
+/* 코드 하나에서 저장 위치, 읽기 열쇠, 추가 열쇠, 암호화 열쇠를 만든다 */
+const ABC="abcdefghijkmnpqrstuvwxyz23456789",FORM=/^gb_[a-km-z2-9]{32}$/;
+const newCode=()=>"gb_"+[...crypto.getRandomValues(new Uint8Array(32))].map(x=>ABC[x%32]).join("");
+async function keys(code){
+  const m=await S.importKey("raw",E.encode(code),"HKDF",false,["deriveBits","deriveKey"]),P=i=>({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(0),info:E.encode(i)});
+  const [id,read,add]=await Promise.all([["id",128],["read",256],["add",128]].map(async([i,n])=>hex(await S.deriveBits(P(i),m,n))));
+  return{id,read,add,aes:await S.deriveKey(P("enc"),m,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}}
+async function lock(aes,id,u){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await S.encrypt({name:"AES-GCM",iv,additionalData:E.encode(id)},aes,u)),a=new Uint8Array(12+ct.length);a.set(iv);a.set(ct,12);return"k."+b64(a)}
+const open=(aes,id,s)=>{const a=un64(s.slice(2));return S.decrypt({name:"AES-GCM",iv:a.slice(0,12),additionalData:E.encode(id)},aes,a.slice(12))};
+async function unseal(priv,id,s){
+  const a=un64(s.slice(2)),mine=a.slice(0,65),bits=await S.deriveBits({name:"ECDH",public:await S.importKey("raw",mine,EC,false,[])},priv,256);
+  const k=await S.deriveKey({name:"HKDF",hash:"SHA-256",salt:mine,info:E.encode("row")},await S.importKey("raw",bits,"HKDF",false,["deriveKey"]),{name:"AES-GCM",length:256},false,["decrypt"]);
+  return S.decrypt({name:"AES-GCM",iv:a.slice(65,77),additionalData:E.encode(id)},k,a.slice(77))}
+
+async function call(K,method,path,body){
+  let r;try{r=await fetch("/box/"+path,{method,headers:{"x-box":K.id+"."+K.read,...(body?{"content-type":"application/json"}:{})},body:body?JSON.stringify(body):undefined})}catch{throw fail("network",0)}
+  if(r.ok)return r.json();
+  throw fail({401:"needs_reauth",429:"rate_limited",507:"full"}[r.status]||(r.status<500?"tool_error":"upstream"),r.status)}
+
+const code=ls("box")||"",on=FORM.test(code);
+window.LEDGER_BOX=on;
+const address=K=>location.origin+"/box/add/"+K.id+"."+K.add;
+let kp;const K=()=>kp??=keys(code);
+let ip;const info=fresh=>{if(!ip||fresh){ip=(async()=>{const k=await K(),i=await call(k,"GET","info");i.key=await S.importKey("pkcs8",await open(k.aes,"priv",i.priv),EC,false,["deriveBits"]);return i})();ip.catch(()=>ip=null)}return ip};
+
+if(on){
+  window.LEDGER_DB="box"+code.slice(-9);
+  const TEXT=["앱","알림 원문","가맹점 수정","메모","정산 대상","분류 나누기"],known=new Map();
+  const read=async r=>{const s=r.data[0]==="p"?await unseal((await info()).key,r.id,r.data):await open((await K()).aes,r.id,r.data),o=JSON.parse(D.decode(s));known.set(r.id,{rev:r.rev,o});return o};
+  const row=(r,o)=>{const x={...o,url:"/#"+r.id,"기록 시각":new Date(r.at).toISOString(),"작성자":""};for(const k of TEXT)if(x[k])x[k]=String(x[k]).replace(/\\/g,"\\\\");return x};
+  const merge=(o,p)=>{const n={...o};for(const k in p)p[k]===null||p[k]===""?delete n[k]:n[k]=p[k];return n};
+  const mcp={async callTool(_,tool,a){
+    const k=await K();
+    if(tool==="trash"){await call(k,"PATCH","rows/"+a.page_id,{gone:a.on});return{payload:{}}}
+    if(tool==="notion-query-data-sources"){
+      const since=new Date(a.data.filter.filters[0].value.value+"T00:00").getTime(),r=await call(k,"GET",`rows?since=${since}${a.data.start_cursor?"&cursor="+a.data.start_cursor:""}`),z=r.rows.at(-1);
+      return{payload:{results:await Promise.all(r.rows.map(async x=>row(x,await read(x)))),has_more:r.more,next_cursor:r.more?z.at+"."+z.id:null}}}
+    if(tool==="notion-update-page"){
+      const id=a.page_id;
+      for(let n=0;;n++){ // 다른 기기가 먼저 고쳤으면 새로 읽어서 합친다
+        if(!known.has(id)||n)await read(await call(k,"GET","rows/"+id));
+        const c=known.get(id),o=merge(c.o,a.properties);
+        try{await call(k,"PATCH","rows/"+id,{rev:c.rev,data:await lock(k.aes,id,E.encode(JSON.stringify(o)))});known.set(id,{rev:c.rev+1,o});return{payload:{}}}catch(e){if(e.status!==409||n>2)throw e}}}
+    const id=hex(crypto.getRandomValues(new Uint8Array(16))),o=merge({},a.pages[0].properties);
+    await call(k,"POST","rows",{id,data:await lock(k.aes,id,E.encode(JSON.stringify(o)))});known.set(id,{rev:1,o});return{payload:{pages:[{id}]}}}};
+  const doc={
+    async get(){const i=await info(true),d=i.meta?JSON.parse(D.decode(await open((await K()).aes,"meta",i.meta))):{};
+      const f=ls("firstNames");if(f&&!d.names?.length){d.names=JSON.parse(f);await doc.set(d)}ls("firstNames",null);
+      return{exists:true,data:()=>d,metadata:{}}},
+    async set(n){const k=await K();await call(k,"PUT","meta",{data:await lock(k.aes,"meta",E.encode(JSON.stringify(n)))})}};
+  const use=window.claude.use,made={mcp,db:{doc:()=>doc},downloads:window.LEDGER_DOWNLOADS};
+  window.claude={use:n=>Promise.resolve(made[n]||null)};
+  navigator.storage?.persist?.().catch(()=>{})}
+
+/* 코드와 단축어 주소를 보여주는 칸 */
+const copyRow=(label,value)=>{const l=document.createElement("label"),r=document.createElement("span"),i=document.createElement("input"),b=document.createElement("button");
+  l.textContent=label;r.className="row copy";i.readOnly=true;i.value=value;i.onfocus=()=>i.select();b.type="button";b.textContent="복사";
+  b.onclick=async e=>{e.preventDefault();try{await navigator.clipboard.writeText(value);b.textContent="복사했어요"}catch{i.focus();i.select();b.textContent="길게 눌러 복사"}setTimeout(()=>b.textContent="복사",2500)};
+  r.append(i,b);l.append(r);return l};
+const when=t=>t?new Date(t).toLocaleString("ko-KR",{month:"long",day:"numeric",hour:"numeric",minute:"2-digit"})+"에 받았어요.":"아직 받은 알림이 없어요.";
+
+addEventListener("DOMContentLoaded",()=>{
+  const why=e=>({needs_reauth:"이 코드로 만든 가계부가 없어요. 코드를 다시 확인해 주세요.",network:"인터넷에 연결되지 않았어요. 연결을 확인하고 다시 눌러 주세요.",rate_limited:"요청이 많아 잠시 막혔어요. 1분 뒤 다시 눌러 주세요.",storage:"이 브라우저가 저장을 막고 있어요. 개인정보 보호 모드를 끄고 다시 해 주세요."}[e.code]||"서버에서 응답을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.");
+  if(!on){
+    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage")};
+    const busy=async(b,fn)=>{err("");b.disabled=true;try{await fn()}catch(e){err(why(e))}b.disabled=false};
+    $("boxNew").onclick=e=>busy(e.currentTarget,async()=>{
+      const c=newCode(),k=await keys(c),p=await S.generateKey(EC,true,["deriveBits"]);
+      await call(k,"POST","new",{add:hex(await S.digest("SHA-256",E.encode(k.add))),pub:b64(await S.exportKey("raw",p.publicKey)),priv:await lock(k.aes,"priv",new Uint8Array(await S.exportKey("pkcs8",p.privateKey)))});
+      save(c);const n=$("cName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);if(n.length)ls("firstNames",JSON.stringify(n));
+      $("connectForm").hidden=$("boxStart").hidden=$("cInfo").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고, 단축어에 주소를 넣어 주세요.";
+      $("boxCodeRow").append(copyRow("내 코드",c));$("boxAddrRow").append(copyRow("알림 보낼 주소",address(k)));$("boxSetup").hidden=false;scrollTo(0,0)});
+    $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>location.reload();
+    $("boxTest").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{$("boxLast").textContent=when((await call(await keys(ls("box")),"GET","info")).last)}catch(x){$("boxLast").textContent=why(x)}b.disabled=false};
+    $("boxJoin").onsubmit=e=>{e.preventDefault();const c=$("boxCode").value.trim();if(!FORM.test(c)){err("코드는 gb_ 로 시작하고 모두 35글자예요. 다시 확인해 주세요.");return}
+      busy($("boxJoinGo"),async()=>{await call(await keys(c),"GET","info");save(c);location.reload()})};
+    return}
+  /* 설정 화면을 노션 없는 버전에 맞게 바꾼다 */
+  $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
+  K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last)}).catch(()=>{});
+  $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;try{localStorage.clear()}catch{}location.reload()};
+  const w=$("boxWipe");w.hidden=false;w.onclick=async()=>{if(!confirm("서버에 있는 내역과 설정을 모두 지울까요? 되돌릴 수 없어요."))return;try{await call(await K(),"DELETE","all");try{localStorage.clear()}catch{}location.reload()}catch(e){alert(why(e))}}});
+})();
