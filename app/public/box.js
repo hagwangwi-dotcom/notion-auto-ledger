@@ -25,14 +25,17 @@ async function call(K,method,path,body){
   if(r.ok)return r.json();
   throw fail({401:"needs_reauth",429:"rate_limited",507:"full"}[r.status]||(r.status<500?"tool_error":"upstream"),r.status)}
 
-const code=ls("box")||"",on=FORM.test(code);
+const code=ls("box")||"",has=FORM.test(code),mode=ls("mode"),on=has&&mode!=="notion"&&mode!=="start",notion=!!(ls("token")&&ls("db"));
+/* 한쪽 연결만 지운다. 다른 쪽 가계부가 이 기기에 있으면 그대로 두고 그쪽으로 돌아간다 */
+window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localStorage.clear()}catch{}return}
+  for(const k of w==="box"?["box","rows:"+window.LEDGER_BOXROWS]:["token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
 window.LEDGER_BOX=on;
 const address=K=>location.origin+"/box/add/"+K.id+"."+K.add;
 let kp;const K=()=>kp??=keys(code);
 let ip;const info=fresh=>{if(!ip||fresh){ip=(async()=>{const k=await K(),i=await call(k,"GET","info");i.key=await S.importKey("pkcs8",await open(k.aes,"priv",i.priv),EC,false,["deriveBits"]);return i})();ip.catch(()=>ip=null)}return ip};
 
 if(on){
-  window.LEDGER_DB="box"+code.slice(-9);
+  window.LEDGER_DB="box"+code.slice(-9);window.LEDGER_BOXROWS=window.LEDGER_DB;
   const TEXT=["앱","알림 원문","가맹점 수정","메모","정산 대상","분류 나누기"],known=new Map();
   const read=async r=>{const s=r.data[0]==="p"?await unseal((await info()).key,r.id,r.data):await open((await K()).aes,r.id,r.data),o=JSON.parse(D.decode(s));known.set(r.id,{rev:r.rev,o});return o};
   const row=(r,o)=>{const x={...o,url:"/#"+r.id,"기록 시각":new Date(r.at).toISOString(),"작성자":""};for(const k of TEXT)if(x[k])x[k]=String(x[k]).replace(/\\/g,"\\\\");return x};
@@ -69,14 +72,19 @@ const when=t=>t?new Date(t).toLocaleString("ko-KR",{month:"long",day:"numeric",h
 
 addEventListener("DOMContentLoaded",()=>{
   const why=e=>({needs_reauth:"이 코드로 만든 가계부가 없어요. 코드를 다시 확인해 주세요.",network:"인터넷에 연결되지 않았어요. 연결을 확인하고 다시 눌러 주세요.",rate_limited:"요청이 많아 잠시 막혔어요. 1분 뒤 다시 눌러 주세요.",storage:"이 브라우저가 저장을 막고 있어요. 개인정보 보호 모드를 끄고 다시 해 주세요."}[e.code]||"서버에서 응답을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.");
+  const go=m=>{ls("mode",m);location.reload()},swap=$("modeSwap");
+  if(on||notion&&mode!=="start"){swap.hidden=on&&!notion;swap.textContent=on?"노션 가계부로 바꾸기":has?"노션 없는 가계부로 바꾸기":"노션 없이 써 보기";swap.onclick=()=>go(on?"notion":has?"box":"start")}
   if(!on){
-    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage")};
+    if(notion&&mode!=="start")return; // 노션으로 쓰는 중
+    $("modeBack").hidden=!notion;$("modeBack").onclick=()=>go("notion");
+    $("mode").onclick=e=>{const m=e.target.dataset.mode;if(!m)return;for(const b of $("mode").children)b.setAttribute("aria-pressed",b.dataset.mode===m);$("boxStart").hidden=m!=="box";$("connectForm").hidden=$("cInfo").hidden=m==="box"};
+    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box")};
     const busy=async(b,fn)=>{err("");b.disabled=true;try{await fn()}catch(e){err(why(e))}b.disabled=false};
     $("boxNew").onclick=e=>busy(e.currentTarget,async()=>{
       const c=newCode(),k=await keys(c),p=await S.generateKey(EC,true,["deriveBits"]);
       await call(k,"POST","new",{add:hex(await S.digest("SHA-256",E.encode(k.add))),pub:b64(await S.exportKey("raw",p.publicKey)),priv:await lock(k.aes,"priv",new Uint8Array(await S.exportKey("pkcs8",p.privateKey)))});
-      save(c);const n=$("cName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);if(n.length)ls("firstNames",JSON.stringify(n));
-      $("connectForm").hidden=$("boxStart").hidden=$("cInfo").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고, 단축어에 주소를 넣어 주세요.";
+      save(c);const n=$("bName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);if(n.length)ls("firstNames",JSON.stringify(n));
+      $("mode").hidden=$("modeBack").hidden=$("boxStart").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고, 단축어에 주소를 넣어 주세요.";
       $("boxCodeRow").append(copyRow("내 코드",c));$("boxAddrRow").append(copyRow("알림 보낼 주소",address(k)));$("boxSetup").hidden=false;scrollTo(0,0)});
     $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>location.reload();
     $("boxTest").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{$("boxLast").textContent=when((await call(await keys(ls("box")),"GET","info")).last)}catch(x){$("boxLast").textContent=why(x)}b.disabled=false};
@@ -86,6 +94,6 @@ addEventListener("DOMContentLoaded",()=>{
   /* 설정 화면을 노션 없는 버전에 맞게 바꾼다 */
   $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
   K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last)}).catch(()=>{});
-  $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;try{localStorage.clear()}catch{}location.reload()};
-  const w=$("boxWipe");w.hidden=false;w.onclick=async()=>{if(!confirm("서버에 있는 내역과 설정을 모두 지울까요? 되돌릴 수 없어요."))return;try{await call(await K(),"DELETE","all");try{localStorage.clear()}catch{}location.reload()}catch(e){alert(why(e))}}});
+  $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;window.LEDGER_FORGET("box");location.reload()};
+  const w=$("boxWipe");w.hidden=false;w.onclick=async()=>{if(!confirm("서버에 있는 내역과 설정을 모두 지울까요? 되돌릴 수 없어요."))return;try{await call(await K(),"DELETE","all");window.LEDGER_FORGET("box");location.reload()}catch(e){alert(why(e))}}});
 })();

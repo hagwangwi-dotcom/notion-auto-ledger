@@ -91,7 +91,7 @@ const downloads={async save({filename,data}){
   const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4)}};
 
 window.LEDGER_DOWNLOADS=downloads;
-const ready=!!(token&&dbId);
+const ready=!!(token&&dbId)&&ls("mode")!=="start"; // start: 노션 연결은 둔 채 시작 화면을 보는 중
 window.claude={use:n=>ready?Promise.resolve({mcp,db:{doc:()=>doc},downloads}[n]||null):new Promise(()=>{})};
 
 /* 연결 화면 */
@@ -105,7 +105,7 @@ async function addColumns(d,tk){const miss={};for(const k in NEED)if(!d.properti
 async function finish(d,tk){
   await addColumns(d,tk);
   for(const k of["prefs","prefsBlock"])ls(k,null);
-  ls("schema",SCHEMA);ls("token",tk);ls("db",hex(d.id));
+  ls("mode","notion");ls("schema",SCHEMA);ls("token",tk);ls("db",hex(d.id));
   if(ls("token")!==tk)throw fail("storage");
   const names=$("cName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);
   if(names.length)ls("firstNames",JSON.stringify(names));
@@ -114,7 +114,7 @@ const msg=e=>({needs_reauth:"노션이 이 토큰을 받아주지 않았어요. 
 addEventListener("DOMContentLoaded",()=>{
   if(window.LEDGER_BOX)return; // 노션 없이 쓰는 중
   if(ready){$("srcLink").href="https://app.notion.com/p/"+dbId;
-    $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 노션에 있는 내역은 그대로 남아요."))return;try{localStorage.clear()}catch{}location.reload()};
+    $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 노션에 있는 내역은 그대로 남아요."))return;window.LEDGER_FORGET("notion");location.reload()};
     const f=ls("firstNames");
     if(f)(async()=>{try{const s=await doc.get(),n=s.exists?s.data():{};if(!n.names?.length){n.names=JSON.parse(f);await doc.set(n);ls("firstNames",null);location.reload()}else ls("firstNames",null)}catch{}})();
     return}
