@@ -6,6 +6,7 @@
 
 1. **내가 "배포해"라고 하기 전에는 `main`에 올리지 않는다.** `main`에 올리면 웹앱(Cloudflare)과 안내 사이트(GitHub Pages)가 자동 배포될 수 있다. 직접 push뿐 아니라 PR 병합, `wrangler deploy`, 배포 워크플로 수동 실행도 마찬가지다. 작업은 다른 브랜치에서 한다.
 2. **노션 토큰과 결제 내역은 서버에 저장하거나 로그로 남기지 않는다.** `app/worker.js`에 `console.log`, KV·D1 같은 저장소, 분석·오류 수집 도구를 넣지 않는다. `wrangler.jsonc`의 `observability`는 꺼 둔다.
+   - **예외:** 노션 없이 쓰는 사람의 내역은 `app/box.js`에 **암호화해서만** 저장한다. 푸는 코드는 서버로 보내지 않고, 알림 원문은 저장하거나 로그로 남기지 않는다. 노션을 쓰는 사람의 토큰과 내역에는 이 예외를 쓰지 않는다.
 3. **공개 저장소다. 토큰과 실제 결제 알림 문구는 올리지 않는다.** 시험, 주석, 커밋 메시지, PR에도 지어낸 예시만 쓴다. 내가 대화에 실제 알림을 붙여넣어도 이름, 가게, 금액, 카드·계좌번호, 날짜를 모두 바꿔서 쓴다.
 4. **단축어 서명은 Mac에서만 된다.** 단축어를 바꾸면 서명된 척하지 말고, 아래 '단축어를 바꿨을 때'의 명령을 나에게 알려준다.
 
@@ -18,6 +19,8 @@
 | `app/public/notion.js` | 노션 연결, 노션 값 변환, 설정 저장 |
 | `app/public/app.js` | 화면과 계산 |
 | `app/worker.js` | 웹앱의 노션 요청(`/api/*`)을 전달하는 서버 (Cloudflare Workers) |
+| `app/box.js` | 노션 없이 쓰는 사람의 암호화된 내역을 보관하는 서버 (Durable Objects) |
+| `app/public/box.js` | 노션 없이 쓰기의 화면 쪽. 코드 만들기, 암호화, 서버 요청 |
 | `wrangler.jsonc` | 웹앱 배포 설정 |
 | `site/` | 설치 안내 사이트. `site/ledger.shortcut`은 서명된 공유용 단축어 |
 | `tools/make_shortcut.py` | 서명 전 단축어 파일을 만드는 스크립트 |
@@ -30,6 +33,7 @@
 ```bash
 node --test tests/parser.test.mjs   # 알림 읽기 시험. parser.js를 바꾸면 꼭 실행
 npx wrangler dev                    # 웹앱을 내 컴퓨터에서 열기
+BOX_URL=http://localhost:8787 node --test tests/box.test.mjs   # 위를 켜 둔 채 실행. box.js를 바꾸면 꼭 실행
 ```
 
 못 읽는 문구를 찾으면 지어낸 예시로 바꿔 `CASES`에 넣고 고친다. 당장 못 고치면 `todo`로 표시한다.
