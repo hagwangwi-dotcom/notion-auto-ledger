@@ -32,7 +32,7 @@ node --test tests/parser.test.mjs   # 알림 읽기 시험. parser.js를 바꾸�
 npx wrangler dev                    # 웹앱을 내 컴퓨터에서 열기
 ```
 
-시험의 `todo`는 아직 못 고친 알려진 문제다. 고치면 `CASES`로 옮긴다.
+못 읽는 문구를 찾으면 지어낸 예시로 바꿔 `CASES`에 넣고 고친다. 당장 못 고치면 `todo`로 표시한다.
 
 ## 고칠 때 알아둘 것
 

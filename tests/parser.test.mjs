@@ -26,7 +26,18 @@ const CASES = [
     { amount: 15000, merchant: "예시문구", cancel: true, ignored: false, date: at(2026, 12, 28, 11, 0) }],
   ["해외 결제는 원화 금액이 없음", "하나카드 해외승인 | USD 12.50 | 12/28 09:00 | SAMPLE STORE",
     { amount: null, foreign: "USD 12.50", merchant: "SAMPLE STORE", dir: "pay", ignored: false, date: at(2026, 12, 28, 9, 0) }],
+  // 금액 적는 방법
+  ["1만원", "샘플페이 결제 1만원 | 샘플커피", { amount: 10000 }],
+  ["1만 5,000원", "샘플페이 결제 1만 5,000원 | 샘플커피", { amount: 15000 }],
+  ["3만 5천 원", "3만 5천 원 승인 | 샘플커피", { amount: 35000, merchant: "샘플커피" }],
+  ["1.5만원", "1.5만원 승인 | 샘플커피", { amount: 15000, merchant: "샘플커피" }],
+  ["2천5백만원", "2천5백만원 승인 | 샘플자동차", { amount: 25000000, merchant: "샘플자동차" }],
+  ["원화 기호", "샘플마트 결제 ₩4,500", { amount: 4500, merchant: "샘플마트" }],
+  ["만 단위 누적 금액은 결제 금액이 아님", "승인 누적 34만 5,600원 | 7,000원 | 샘플서점", { amount: 7000, merchant: "샘플서점" }],
+  ["가게 이름의 '천원'은 금액이 아님", "신한카드 1234 천원김밥 5,000원 승인", { amount: 5000 }],
   // 통장
+  ["마이너스 통장 잔액", "출금 3,000원 | 샘플커피 | 잔액 -5,000원", { amount: 3000, bal: -5000, merchant: "샘플커피" }],
+  ["만 단위 잔액", "출금 3,000원 | 샘플커피 | 잔액 12만 3,000원", { amount: 3000, bal: 123000, merchant: "샘플커피" }],
   ["출금과 잔액", "출금 30,000원 | 12/28 15:00 | 가짜마트 | 잔액 470,000원",
     { amount: 30000, bal: 470000, merchant: "가짜마트", dir: "out", ignored: false, date: at(2026, 12, 28, 15, 0) }],
   ["입금은 지출이 아님", "입금 50,000원 | 12/28 15:30 | 김예시 | 잔액 520,000원",
@@ -49,21 +60,12 @@ const CASES = [
     { amount: 9000, merchant: "샘플식당", date: at(2026, 12, 31, 23, 58) }, new Date(2027, 0, 1, 0, 1)],
 ];
 
-/* 알려진 문제: 아직 제대로 못 읽는 문구. 고치면 위의 CASES로 옮긴다. todo라서 틀려도 전체 결과는 실패가 되지 않는다. */
-const KNOWN = [
-  ["'1만원'처럼 한글로 적은 금액", "샘플페이 결제 1만원 | 샘플커피", { amount: 10000 }],
-  ["'1만 5,000원'을 5,000원으로 읽음", "샘플페이 결제 1만 5,000원 | 샘플커피", { amount: 15000 }],
-  ["원화 기호(₩)로 적은 금액", "샘플마트 결제 ₩4,500", { amount: 4500 }],
-  ["마이너스 통장 잔액", "출금 3,000원 | 샘플커피 | 잔액 -5,000원", { amount: 3000, bal: -5000 }],
-];
-
 const check = (raw, want, made) => {
   const r = Parser.text(raw, made), expected = { date: made.getTime(), ...want }, got = {};
   for (const k in expected) got[k] = k === "date" ? r.date.getTime() : r[k];
   assert.deepEqual(got, expected);
 };
 for (const [name, raw, want, made = MADE] of CASES) test(name, () => check(raw, want, made));
-for (const [name, raw, want] of KNOWN) test(name, { todo: "알려진 문제" }, () => check(raw, want, MADE));
 
 test("가맹점 이름으로 분류 고르기", () => {
   const want = { "스타벅스 강남점": "카페", "쿠팡이츠": "식비", "쿠팡": "쇼핑", "GS25 샘플점": "마트·편의점", "netflix": "구독·통신", "샘플약국": "의료", "처음보는가게": "기타" };
@@ -72,6 +74,7 @@ test("가맹점 이름으로 분류 고르기", () => {
   assert.deepEqual(got, want);
 });
 
-test("CU가 들어간 영어 이름은 편의점이 아님", { todo: "알려진 문제" }, () => {
-  assert.notEqual(Parser.guess("CURSOR"), "마트·편의점");
+test("CU는 편의점이지만 CU가 들어간 영어 이름은 아님", () => {
+  for (const n of ["CU 샘플점", "CU샘플점", "씨유 샘플점", "(주)CU"]) assert.equal(Parser.guess(n), "마트·편의점", n);
+  for (const n of ["CURSOR", "CUCKOO", "SECURITY"]) assert.equal(Parser.guess(n), "기타", n);
 });
