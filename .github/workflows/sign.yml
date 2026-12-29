@@ -1,0 +1,12 @@
+name: 단축어 서명 시험
+on: { push: { branches: [sign-shortcut] } }
+permissions: { contents: read }
+jobs:
+  sign:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: shortcuts sign -m anyone -i simple-share.shortcut -o simple.shortcut; ls -la; head -c 4 simple.shortcut
+      - uses: actions/upload-artifact@v4
+        with: { name: signed, path: simple.shortcut, if-no-files-found: error }
