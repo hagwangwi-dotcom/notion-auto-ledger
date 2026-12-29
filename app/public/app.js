@@ -223,7 +223,7 @@ function drawList(){
   let last="",h=(q||fcat)&&show.length?`<p class="mute" style="margin-top:18px">${show.length}건, 합계 ${W(Math.abs(fcat?byCat(show)[fcat]||0:sum(show.filter(x=>x.type==="지출"))))}</p>`:"";
   for(const x of show){const k=dk(x.date);if(k!==last){last=k;const t=dk(new Date()),y=new Date();y.setDate(y.getDate()-1);h+=`<div class="day"><span>${k===t?"오늘":k===dk(y)?"어제":`${x.date.getDate()}일 ${"일월화수목금토"[x.date.getDay()]}요일`}</span>${W(sum(show.filter(z=>dk(z.date)===k&&z.type==="지출")))}</div>`}h+=row(x)}
   if(!show.length)h=!loadedAt&&!rows.length?"":`<div style="padding:32px 0"><b>${q||fcat||day?"맞는 내역이 없어요":"이 달에는 내역이 없어요"}</b><p class="mute">${q||fcat||day?"검색어나 고른 조건을 바꿔 보세요.":isNow()?"카드 알림이 오면 여기에 저절로 쌓여요. 현금은 ＋ 버튼으로 적으세요.":""}</p></div>`;
-  if(off.length)h+=`<button data-off="1" class="bare" style="width:100%;margin-top:16px;color:var(--mute)">${showOff?"합계에서 뺀 내역 숨기기":`합계에서 뺀 내역 ${off.length}건 보기`}</button>`;
+  if(off.length)h=`<button data-off="1" class="bare offBtn">${showOff?"합계에서 뺀 내역 숨기기":`합계에서 뺀 내역 ${off.length}건 보기`}</button>`+h;
   $("items").innerHTML=h;drawBulk()}
 function drawPace(){
   const s=$("pace"),w=s.clientWidth,H=170;if(!w)return;const now=new Date(),n=days(month),end=isNow()?nth(now):n;

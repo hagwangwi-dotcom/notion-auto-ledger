@@ -64,3 +64,4 @@ details.note{padding-block:8px}details.note[open]{padding-bottom:18px}details.no
 .qrow input{margin-top:16px}.qrow #pickBtnW{flex:none;min-height:48px;margin-top:16px;display:none}#pickBtnW[aria-pressed=true]{background:var(--ink);color:var(--bg)}@media(min-width:860px){.qrow #pickBtnW{display:block}}
 /* 아래로 내리는 동안 추가 버튼이 금액을 가리지 않게 숨긴다 */
 #add{transition:transform .2s,opacity .2s}.down #add:not(:focus-visible){transform:translateY(90px);opacity:0;pointer-events:none}
+.offBtn{display:block;margin:12px -14px 0 auto;font-size:14px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}.offBtn+.day{margin-top:4px}
