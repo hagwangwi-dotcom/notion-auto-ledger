@@ -36,3 +36,4 @@ function text(raw,made){
   if(r.dir==="in"||r.dir==="out"){const p=t.match(/([가-힣A-Za-z*]{2,20}) ?님(이|께서|에게|께|한테|으로부터)/);if(p)r.merchant=p[1];else if(!r.merchant&&r.bill)r.merchant=r.bill+"카드"}
   return r}
 return{text,guess}})();
+globalThis.Parser=Parser; // 서버(app/box.js)와 푸시 알림(sw.js)에서도 쓴다

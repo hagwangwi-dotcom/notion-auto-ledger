@@ -2,28 +2,7 @@
    app.js 가 노션에 하던 요청(불러오기, 고치기, 추가, 지우기)을 그대로 받아 대신 처리한다. 서버 쪽은 app/box.js */
 (()=>{
 const $=id=>document.getElementById(id),ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{return null}};
-const S=crypto.subtle,E=new TextEncoder(),D=new TextDecoder(),hex=u=>[...new Uint8Array(u)].map(x=>x.toString(16).padStart(2,"0")).join("");
-const b64=u=>{let s="";for(const x of new Uint8Array(u))s+=String.fromCharCode(x);return btoa(s)},un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const fail=(code,status)=>Object.assign(new Error(code),{code,status}),EC={name:"ECDH",namedCurve:"P-256"};
-
-/* 코드 하나에서 저장 위치, 읽기 열쇠, 추가 열쇠, 암호화 열쇠를 만든다 */
-const ABC="abcdefghijkmnpqrstuvwxyz23456789",FORM=/^gb_[a-km-z2-9]{32}$/;
-const newCode=()=>"gb_"+[...crypto.getRandomValues(new Uint8Array(32))].map(x=>ABC[x%32]).join("");
-async function keys(code){
-  const m=await S.importKey("raw",E.encode(code),"HKDF",false,["deriveBits","deriveKey"]),P=i=>({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(0),info:E.encode(i)});
-  const [id,read,add]=await Promise.all([["id",128],["read",256],["add",128]].map(async([i,n])=>hex(await S.deriveBits(P(i),m,n))));
-  return{id,read,add,aes:await S.deriveKey(P("enc"),m,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}}
-async function lock(aes,id,u){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await S.encrypt({name:"AES-GCM",iv,additionalData:E.encode(id)},aes,u)),a=new Uint8Array(12+ct.length);a.set(iv);a.set(ct,12);return"k."+b64(a)}
-const open=(aes,id,s)=>{const a=un64(s.slice(2));return S.decrypt({name:"AES-GCM",iv:a.slice(0,12),additionalData:E.encode(id)},aes,a.slice(12))};
-async function unseal(priv,id,s){
-  const a=un64(s.slice(2)),mine=a.slice(0,65),bits=await S.deriveBits({name:"ECDH",public:await S.importKey("raw",mine,EC,false,[])},priv,256);
-  const k=await S.deriveKey({name:"HKDF",hash:"SHA-256",salt:mine,info:E.encode("row")},await S.importKey("raw",bits,"HKDF",false,["deriveKey"]),{name:"AES-GCM",length:256},false,["decrypt"]);
-  return S.decrypt({name:"AES-GCM",iv:a.slice(65,77),additionalData:E.encode(id)},k,a.slice(77))}
-
-async function call(K,method,path,body){
-  let r;try{r=await fetch("/box/"+path,{method,headers:{"x-box":K.id+"."+K.read,...(body?{"content-type":"application/json"}:{})},body:body?JSON.stringify(body):undefined})}catch{throw fail("network",0)}
-  if(r.ok)return r.json();
-  throw fail({401:"needs_reauth",429:"rate_limited",507:"full"}[r.status]||(r.status<500?"tool_error":"upstream"),r.status)}
+const{S,E,D,hex,b64,fail,EC,FORM,newCode,keys,lock,open,call,opener}=Seal;
 
 const code=ls("box")||"",has=FORM.test(code),mode=ls("mode"),on=has&&mode!=="notion"&&mode!=="start",notion=!!(ls("token")&&ls("db"));
 /* 한쪽 연결만 지운다. 다른 쪽 가계부가 이 기기에 있으면 그대로 두고 그쪽으로 돌아간다 */
@@ -34,13 +13,11 @@ window.LEDGER_BOX=on;
 const SHORTCUT="https://www.icloud.com/shortcuts/32546f4de4994dc392aebb4e48f88585";
 const address=K=>location.origin+"/box/add/"+K.id+"."+K.add;
 let kp;const K=()=>kp??=keys(code);
-let ip;const info=fresh=>{if(!ip||fresh){ip=(async()=>{const k=await K(),i=await call(k,"GET","info");i.key=await S.importKey("pkcs8",await open(k.aes,"priv",i.priv),EC,false,["deriveBits"]);return i})();ip.catch(()=>ip=null)}return ip};
+let ip;const info=fresh=>{if(!ip||fresh){ip=(async()=>Seal.info(await K()))();ip.catch(()=>ip=null)}return ip};
 
 if(on){
   window.LEDGER_DB="box"+code.slice(-9);window.LEDGER_BOXROWS=window.LEDGER_DB;
-  const TEXT=["앱","알림 원문","가맹점 수정","메모","정산 대상","분류 나누기"],known=new Map();
-  const read=async r=>{const s=r.data[0]==="p"?await unseal((await info()).key,r.id,r.data):await open((await K()).aes,r.id,r.data),o=JSON.parse(D.decode(s));known.set(r.id,{rev:r.rev,o});return o};
-  const row=(r,o)=>{const x={...o,url:"/#"+r.id,"기록 시각":new Date(r.at).toISOString(),"작성자":""};for(const k of TEXT)if(x[k])x[k]=String(x[k]).replace(/\\/g,"\\\\");return x};
+  const known=new Map(),read=async r=>{const o=await opener(await K(),info)(r);known.set(r.id,{rev:r.rev,o});return o},row=Seal.row;
   const merge=(o,p)=>{const n={...o};for(const k in p)p[k]===null||p[k]===""?delete n[k]:n[k]=p[k];return n};
   const mcp={async callTool(_,tool,a){
     const k=await K();
@@ -58,7 +35,7 @@ if(on){
     await call(k,"POST","rows",{id,data:await lock(k.aes,id,E.encode(JSON.stringify(o)))});known.set(id,{rev:1,o});return{payload:{pages:[{id}]}}}};
   let was=null; // 마지막으로 읽은 설정. 저장할 때 함께 보내 다른 기기의 변경을 덮어쓰지 않게 한다
   const doc={
-    async get(){const i=await info(true);was=i.meta;const d=i.meta?JSON.parse(D.decode(await open((await K()).aes,"meta",i.meta))):{};
+    async get(){const i=await info(true);was=i.meta;const d=await Seal.prefs(await K(),i);
       const f=ls("firstNames");if(f&&!d.names?.length){d.names=JSON.parse(f);await doc.set(d)}ls("firstNames",null);
       return{exists:true,data:()=>d,metadata:{}}},
     async set(n){const k=await K(),data=await lock(k.aes,"meta",E.encode(JSON.stringify(n)));await call(k,"PUT","meta",{data,was});was=data}};
@@ -92,7 +69,9 @@ addEventListener("DOMContentLoaded",()=>{
       await call(k,"POST","new",{add:hex(await S.digest("SHA-256",E.encode(k.add))),pub:b64(await S.exportKey("raw",p.publicKey)),priv:await lock(k.aes,"priv",new Uint8Array(await S.exportKey("pkcs8",p.privateKey)))});
       save(c);const n=$("bName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);if(n.length)ls("firstNames",JSON.stringify(n));
       $("modeBack").hidden=$("boxStart").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고 가계부를 열면, 결제 알림 연결로 바로 넘어가요.";
-      $("boxCodeRow").append(copyRow("내 코드",c));$("boxSetup").hidden=false;scrollTo(0,0)});
+      const cb=$("boxCopy");$("boxCodeRow").textContent=c;
+      cb.onclick=async()=>{try{await navigator.clipboard.writeText(c);cb.textContent="복사했어요"}catch{getSelection().selectAllChildren($("boxCodeRow"));cb.textContent="코드를 길게 눌러 복사하세요"}setTimeout(()=>cb.textContent="코드 복사",3000)};
+      $("boxSetup").hidden=false;scrollTo(0,0)});
     $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>{ls("codeSaved",ls("box").slice(-9));location.hash="help";location.reload()};
     $("boxJoin").onsubmit=e=>{e.preventDefault();const c=$("boxCode").value.trim();if(!FORM.test(c)){err("코드는 gb_ 로 시작하고 모두 35글자예요. 다시 확인해 주세요.");return}
       busy($("boxJoinGo"),async()=>{await call(await keys(c),"GET","info");save(c);ls("codeSaved",c.slice(-9));location.reload()})};
@@ -102,11 +81,39 @@ addEventListener("DOMContentLoaded",()=>{
   /* 단축어를 받고 돌아오면 알림이 왔는지 저절로 확인한다 */
   let got=ls("linkedBox")===code.slice(-9)&&2;const test=async()=>{const i=await call(await K(),"GET","info");$("boxLast").textContent=i.last?(i.bad?"":"✓ 연결됐어요. ")+when(i.last,i.bad):when(0);$("boxLast").classList.toggle("okay",!!i.last&&!i.bad);if(i.last&&!i.bad){got=1;ls("linkedBox",code.slice(-9));window.drawStart?.()}};
   $("boxTest").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await test()}catch(x){$("boxLast").textContent=why(x)}b.disabled=false};
+  /* 이미 연결했으면 긴 설치 설명은 접고 결과만 보여준다 */
+  const guide=open=>{$("boxGuide").hidden=!open;$("guideOpen").hidden=open;$(open?"boxTest":"boxGuide").after($("boxLast"))};guide(!got);if(got){$("boxLast").textContent="✓ 연결됐어요.";$("boxLast").classList.add("okay");test().catch(()=>{})}$("guideOpen").onclick=()=>guide(true);
   const watch=()=>{if((!got||got===2&&!$("tab-help").hidden)&&!document.hidden)test().catch(()=>{})};document.addEventListener("visibilitychange",watch);
   watch();let left=60;const tm=setInterval(()=>{if(got||left<1)return clearInterval(tm);if(!document.hidden&&!$("tab-help").hidden){left--;watch()}},5000);
   $("boxGet").href=SHORTCUT;K().then(k=>{$("boxGet").onclick=()=>{navigator.clipboard?.writeText(address(k)).catch(()=>{})}});
   $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
   K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last,i.bad)}).catch(()=>{});
-  $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;window.LEDGER_FORGET("box");location.reload()};
-  const w=$("boxWipe");w.hidden=false;w.onclick=async()=>{if(!confirm("서버에 있는 내역과 설정을 모두 지울까요? 되돌릴 수 없어요."))return;try{await call(await K(),"DELETE","all");window.LEDGER_FORGET("box");location.reload()}catch(e){alert(why(e))}}});
+  /* 푸시 알림. 아이폰은 홈 화면에 추가한 앱에서만 받을 수 있다 */
+  const box=$("pushBox"),KIND=[["pay","결제가 적힐 때","금액과 이번 달 쓴 돈, 남은 예산을 알려줘요."],["week","월요일 아침 요약","지난주에 쓴 돈을 오전 8시 30분에 알려줘요."],["quiet","알림이 끊겼을 때","3일 동안 결제 알림이 없으면 알려줘요."]];
+  const sw=()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(()=>navigator.serviceWorker.ready),kinds=()=>(ls("push")||"").split(",").filter(Boolean);
+  const tell=async(s,k,hello)=>{const j=s.toJSON();return call(await K(),"POST","push",{endpoint:j.endpoint,p256dh:j.keys?.p256dh,auth:j.keys?.auth,kinds:k,hello})};
+  const stop=async()=>{if(!ls("push"))return;const s=await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    if(s){await tell(s,[]).catch(()=>{});await s.unsubscribe()}await Seal.saved.clear();ls("push",null)};
+  const start=async(k,hello)=>{
+    const r=await sw(),key=(await call(await K(),"GET","push")).key;let s=await r.pushManager.getSubscription();
+    s??=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    await Seal.saved.set(await K());const a=await tell(s,k,hello);ls("push",k.join(","));return a};
+  const pushErr=t=>{$("pushErr").textContent=t};
+  function drawPush(){
+    const ok="serviceWorker"in navigator&&"PushManager"in window&&"Notification"in window,home=/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone,k=kinds(),on=k.length&&ok&&Notification.permission==="granted";
+    $("pushOn").hidden=!ok||home||on;$("pushOff").hidden=!on;
+    $("pushT").textContent=home?"홈 화면에 추가한 가계부에서만 켤 수 있어요. 홈 화면의 가계부 아이콘으로 열어 주세요.":!ok?"이 기기에서는 푸시 알림을 쓸 수 없어요.":"가계부를 열지 않아도 알려줘요. 잠금 화면에 금액과 가게 이름이 보일 수 있어요.";
+    $("pushKinds").innerHTML=on?KIND.map(([v,t,d])=>`<label class="sw"><span>${t}<small class="mute">${d}</small></span><input type="checkbox" data-push="${v}"${k.includes(v)?" checked":""}></label>`).join(""):""}
+  const no=e=>e?.name==="NotAllowedError"||Notification.permission==="denied"?"알림이 막혀 있어요. 아이폰 설정 → 알림 → 가계부에서 알림을 허용해 주세요.":e?.code?why(e):"푸시 알림을 켜지 못했어요. 잠시 뒤 다시 눌러 주세요.";
+  $("pushOn").onclick=async e=>{const b=e.currentTarget;b.disabled=true;pushErr("");
+    try{if(await Notification.requestPermission()!=="granted")throw{name:"NotAllowedError"};const a=await start(KIND.map(x=>x[0]),true);pushErr(a.sent==="ok"?"켰어요. 확인용 알림이 곧 와요.":"켰지만 확인용 알림을 보내지 못했어요. 껐다가 다시 켜 보세요.")}catch(x){pushErr(no(x))}
+    b.disabled=false;drawPush()};
+  $("pushOff").onclick=async e=>{const b=e.currentTarget;b.disabled=true;pushErr("");try{await stop();pushErr("모두 껐어요.")}catch(x){pushErr(no(x))}b.disabled=false;drawPush()};
+  $("pushKinds").onchange=async e=>{const v=e.target.dataset.push,was=kinds(),k=KIND.map(x=>x[0]).filter(x=>x===v?e.target.checked:was.includes(x));e.target.disabled=true;pushErr("");
+    try{if(k.length)await start(k);else{await stop();pushErr("모두 껐어요.")}}catch(x){pushErr(no(x))}drawPush()};
+  box.hidden=false;drawPush();
+  /* 켜 둔 기기는 앱을 열 때마다 주소를 다시 알린다. 아이폰이 주소를 바꿔도 끊기지 않는다 */
+  if(kinds().length&&"Notification"in window&&Notification.permission==="granted")start(kinds()).catch(()=>{});
+  $("logout").onclick=async()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;await stop().catch(()=>{});window.LEDGER_FORGET("box");location.reload()};
+  const w=$("boxWipe");w.hidden=false;w.onclick=async()=>{if(!confirm("서버에 있는 내역과 설정을 모두 지울까요? 되돌릴 수 없어요."))return;try{await stop().catch(()=>{});await call(await K(),"DELETE","all");window.LEDGER_FORGET("box");location.reload()}catch(e){alert(why(e))}}});
 })();

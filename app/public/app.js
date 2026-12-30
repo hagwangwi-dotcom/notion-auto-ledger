@@ -1,52 +1,14 @@
 {
-const SRC="collection://"+(window.LEDGER_DB||""),BASE=["식비","카페","마트·편의점","교통","쇼핑","구독·통신","주거·공과금","의료","문화","교육","기타"];
+const SRC="collection://"+(window.LEDGER_DB||"");
 const HUE={"식비":18,"카페":32,"마트·편의점":140,"교통":212,"쇼핑":330,"구독·통신":268,"주거·공과금":190,"의료":0,"문화":48,"교육":84,"기타":160};
 const COLS=["앱","알림 원문","금액 수정","가맹점 수정","분류 수정","합계 제외","메모","기록 시각","날짜 수정","종류"];
-const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),won=n=>Math.round(n).toLocaleString("ko-KR")+"원",W=n=>`<span class="num">${won(n)}</span>`;
-const p2=n=>String(n).padStart(2,"0"),mk=d=>d.getFullYear()+"-"+p2(d.getMonth()+1),dk=d=>mk(d)+"-"+p2(d.getDate()),toNum=s=>+String(s).replace(/[^0-9]/g,"").slice(0,12);
-const plain=s=>String(s||"").replace(/\\([^\w\s])/g,"$1"),norm=s=>s.replace(/\s/g,"").toUpperCase(),hue=c=>`--h:${HUE[c]??[...c].reduce((a,k)=>(a*31+k.charCodeAt(0))%360,7)}${c==="기타"?";--s:12%":""}`;
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),W=n=>`<span class="num">${won(n)}</span>`;
+const toNum=s=>+String(s).replace(/[^0-9]/g,"").slice(0,12);
+const hue=c=>`--h:${HUE[c]??[...c].reduce((a,k)=>(a*31+k.charCodeAt(0))%360,7)}${c==="기타"?";--s:12%":""}`;
 let CATS=BASE;const setCats=()=>{CATS=[...BASE.slice(0,-1),...(prefs.cats||[]).map(c=>c.n),"기타"]};
-let mcp=null,db=null,dl=null,raws=[],rows=[],prefs={},prefsOk=false,tab="list",view="list",day="",fcat="",showOff=false,finding=false,qAll=false,editing=null,loading=false,loadedAt=0,month=new Date();
-month=new Date(month.getFullYear(),month.getMonth(),1);
-let who="",sel=null;
-/* 한 달 시작일이 25일이면 12월 = 12/25~1/24. month는 그 기간이 시작하는 달의 1일 */
-const SD=()=>prefs.startDay||1,pm=d=>new Date(d.getFullYear(),d.getMonth()-(d.getDate()<SD()?1:0),1),pk=d=>mk(pm(d)),pStart=m=>new Date(m.getFullYear(),m.getMonth(),SD()),
-  nth=d=>Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-pStart(pm(d)))/864e5)+1,inP=(d,m=month)=>pk(d)===mk(m);
-const person=x=>(prefs.people||{})[x.by]||"",people=()=>[...new Set(Object.values(prefs.people||{}).filter(Boolean))],mine=x=>!who||person(x)===who;
+let mcp=null,db=null,dl=null,prefsOk=false,tab="list",view="list",day="",fcat="",showOff=false,finding=false,qAll=false,editing=null,loading=false,loadedAt=0,sel=null;
 let since=new Date(month.getFullYear(),month.getMonth()-6,1);
-const sum=a=>a.reduce((s,x)=>s+x.net,0),shift=(d,n)=>new Date(d.getFullYear(),d.getMonth()+n,1),days=m=>Math.round((pStart(shift(m,1))-pStart(m))/864e5),isNow=()=>mk(month)===pk(new Date());
 
-function toItem(r){
-  const made=new Date(r["기록 시각"]),raw=plain(r["알림 원문"]),t=raw?Parser.text(raw,made):{amount:null,foreign:"",merchant:"",date:made,dir:"",bal:null,bill:""};
-  const fix=typeof r["금액 수정"]==="number"?r["금액 수정"]:null,own=r["date:날짜 수정:start"],off=r["합계 제외"]==="__YES__";
-  const name=plain(r["가맹점 수정"])||t.merchant||"가맹점 미확인",type=r["종류"]||"지출",amount=fix??t.amount;
-  let state="ok";
-  if(off||(t.ignored&&fix===null))state="off";else if(amount===null)state="check";
-  const date=own?new Date(own.length<=10?own+"T00:00":own):t.date;
-  const net=state!=="ok"?0:(t.cancel?-1:1)*amount;
-  return{r,dir:t.dir,bal:t.bal,bill:t.bill,parsed:t.amount,at:t.date,kind:"",base:{state,type,net},judge:r["돈 평가"]||"",by:r["작성자"]||"",total:typeof r["원래 금액"]==="number"?r["원래 금액"]:null,forId:plain(r["정산 대상"]),split:readSplit(plain(r["분류 나누기"])),id:(String(r.url).match(/([0-9a-f]{32})(?:\?|$)/)||[])[1],made,date,raw,name,type,amount,foreign:t.foreign,state,off,cancel:!!t.cancel,key:raw.replace(/입출금 ?(알림|통장)?/g,""),card:plain(r["앱"])||"미지정",memo:plain(r["메모"]),fix,fixedCat:r["분류 수정"]||"",net}}
-/* 내 계좌끼리 옮긴 돈 찾기: 받는 사람이 나이거나, 페이 충전이거나, 다른 앱에 같은 금액이 10분 안에 입금된 출금 */
-let meRe=null;
-function markTransfers(){
-  for(const x of rows){Object.assign(x,x.base);x.xfer=x.kind=""}
-  const names=(prefs.names||[]).map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")),me=names.length?new RegExp(`(${names.join("|")})(?! ?님| ?고객)|(${names.join("|")}) ?님? ?(에게|께|한테)`):null;
-  meRe=me;for(const x of rows)x.pair=false;
-  const ins=rows.filter(x=>x.key&&x.amount&&!x.cancel&&(x.dir==="in"||/충전/.test(x.key)&&!/출금|승인|결제/.test(x.key))),used=new Set();
-  for(const x of [...rows].sort((a,b)=>a.made-b.made)){
-    if(x.state!=="ok"||x.type!=="지출"||x.cancel||x.fix!==null||!/출금|이체|송금|보냈/.test(x.key)||/승인|결제/.test(x.key))continue;
-    let why=me&&me.test(x.key)?"내 이름":/(페이|머니|토스) ?충전(?!소)/.test(x.key)?"충전":"";
-    const m=ins.filter(y=>!used.has(y)&&y.amount===x.amount&&y.card!==x.card&&Math.abs(y.made-x.made)<=6e5).sort((a,b)=>Math.abs(a.made-x.made)-Math.abs(b.made-x.made))[0];
-    if(m){used.add(m);m.pair=true;why=why||"입금 짝"}
-    if(!why&&x.bill&&usesCard(x))why="카드값";
-    if(why){x.xfer=why;x.state="off";x.net=0}}
-  /* 들어온 돈: 월급은 수입으로, 처음 보는 이름은 한 번 묻고 기억한다 */
-  for(const x of rows){
-    if(x.dir!=="in"||x.state!=="off"||x.off||x.cancel||!x.amount||x.fix!==null||x.r["종류"]||x.pair||x.forId||me&&me.test(x.key))continue;
-    const k=(prefs.inc||{})[incKey(x)]||(/급여|월급|상여|보너스|봉급|장학금|연금|환급|이자/.test(x.raw)?"수입":"묻기");x.kind=k;
-    if(k==="수입"){x.type="수입";x.state="ok";x.net=x.amount}}}
-const incKey=x=>x.name==="가맹점 미확인"?"#"+x.id:norm(x.name);
-/* 통장에서 나간 카드값은, 그 카드로 쓴 돈이 이미 기록돼 있을 때만 뺀다 */
-const usesCard=x=>{const b=x.bill,re=new RegExp(b+" ?(카드|[(]?[0-9]{4}|승인)");return rows.some(y=>y.dir==="pay"&&!y.cancel&&y.date<x.date&&x.date-y.date<62*864e5&&(y.card.includes(b)||re.test(y.key)))};
 const asks=()=>rows.filter(x=>x.kind==="묻기"&&Date.now()-x.date<31*864e5&&mine(x));
 
 /* ---------- 잔액 검산 ----------
@@ -74,18 +36,6 @@ function drawBooks(){
   const has=new Set(books.map(b=>b.card)),no=[...new Set(rows.filter(x=>x.raw&&(x.dir==="pay"||x.dir==="out")&&!has.has(x.card)).map(x=>x.card))];
   $("books").innerHTML=(books.length?books.map(b=>`<div class="item"><span class="t"><b>${esc(b.card)}</b><small>${b.no?esc(b.no)+" · ":""}${tm(b.last.at)} 기준</small><small class="${b.gaps.length?"bad":""}">${b.n<2?"알림이 하나 더 오면 검산을 시작해요":b.gaps.length?`기록 안 된 돈 ${b.gaps.length}곳. 내역 화면에서 확인하세요`:`✓ 알림 ${b.n}건의 잔액이 맞아요`}</small></span><span class="num">${won(b.last.bal)}</span></div>`).join(""):'<p class="mute" style="line-height:1.65">잔액이 적힌 입출금 알림이 오면 여기서 빠진 돈이 없는지 자동으로 계산해요.</p>')
   +(no.length?`<p class="mute" style="margin-top:14px;line-height:1.65">${esc(no.join(", "))} 알림에는 잔액이 없어서, 아래에 카드 앱 금액을 적어 맞춰 보세요.</p>`:"")}
-const guess=name=>(prefs.rules||{})[norm(name)]||(prefs.cats||[]).find(c=>(c.w||[]).some(w=>norm(name).includes(norm(w))))?.n||Parser.guess(name);
-const catOf=x=>x.type==="수입"?"수입":x.fixedCat||guess(x.name);
-/* 한 결제를 분류별로 나눈 몫. 금액이 바뀌어도 비율대로 나눈다 */
-function parts(x){
-  const a=x.type==="지출"&&x.split;if(!a)return[{c:catOf(x),v:x.net}];
-  const t=a.reduce((s,p)=>s+p.v,0);let left=x.net;return a.map((p,i)=>{const v=i===a.length-1?left:Math.round(x.net*p.v/t);left-=v;return{c:p.c,v}})}
-const byCat=list=>{const o={};for(const x of list)for(const p of parts(x))o[p.c]=(o[p.c]||0)+p.v;return o};
-const readSplit=t=>{const a=String(t||"").split(",").map(s=>s.match(/^\s*(.+?)\s*:\s*([0-9]+)\s*$/)).filter(Boolean).map(m=>({c:m[1],v:+m[2]})).filter(p=>p.v>0);return a.length>1?a:null};
-const inMonth=(m,type="지출")=>rows.filter(x=>x.type===type&&inP(x.date,m)&&mine(x));
-/* 새 웹앱이 설정을 넣어 두는 줄은 내역이 아니다 */
-function rebuild(){rows=raws.filter(r=>plain(r["앱"])!=="가계부 앱 설정").map(toItem).sort((a,b)=>b.date-a.date)}
-
 /* ---------- 노션 ---------- */
 const unwrap=r=>{let p=r?.payload??r?.structuredContent;if(p==null)p=r?.content?.find(c=>c.type==="text")?.text;return typeof p==="string"?JSON.parse(p):p};
 const ASK="노션 사용을 허용해야 내역을 볼 수 있어요. 새로 고침을 눌러 다시 허용해 주세요.",LINK="이 계정에 노션이 연결돼 있지 않아요. 설정에서 연결을 끊고 다시 연결해 주세요.";
@@ -242,7 +192,7 @@ function drawList(){
   const hit=(qAll?rows.filter(mine):items).filter(x=>(!day||dk(x.date)===day)&&(!q||has(x))&&(!fcat||(x.state!=="off"&&parts(x).some(p=>p.c===fcat)))),off=hit.filter(x=>x.state==="off"),show=showOff?hit:hit.filter(x=>x.state!=="off");
   let last="",h=(q||fcat)&&show.length?`<p class="mute" style="margin-top:18px">${show.length}건, 합계 ${W(Math.abs(fcat?byCat(show)[fcat]||0:sum(show.filter(x=>x.type==="지출"))))}</p>`:"";
   for(const x of show){const k=dk(x.date);if(k!==last){last=k;const t=dk(new Date()),y=new Date();y.setDate(y.getDate()-1);h+=`<div class="day"><span>${k===t?"오늘":k===dk(y)?"어제":`${qAll?x.date.getMonth()+1+"월 ":""}${x.date.getDate()}일 ${"일월화수목금토"[x.date.getDay()]}요일`}</span>${W(sum(show.filter(z=>dk(z.date)===k&&z.type==="지출")))}</div>`}h+=row(x)}
-  if(!show.length)h=!loadedAt&&!rows.length?"":`<div class="none"><b>${q||fcat||day?"맞는 내역이 없어요":"이 달에는 내역이 없어요"}</b><p class="mute">${q||fcat||day?"검색어나 고른 조건을 바꿔 보세요.":isNow()?"카드 알림이 오면 여기에 저절로 쌓여요. 현금은 ＋ 버튼으로 적으세요.":""}</p></div>`;
+  if(!show.length)h=!loadedAt&&!rows.length?"":`<div class="none"><b>${q||fcat||day?"맞는 내역이 없어요":"이 달에는 내역이 없어요"}</b><p class="mute">${q||fcat||day?"검색어나 고른 조건을 바꿔 보세요.":isNow()?"카드 알림이 오면 여기에 저절로 쌓여요. 현금은 아래 + 버튼으로 적어요.":""}</p></div>`;
   if(qAll||far)h=`<button data-qall="1" style="margin-top:16px">${qAll?"이 달만 보기":`다른 달에서 ${far}건 더 보기`}</button>`+h;
   if(off.length)h=`<button data-off="1" class="bare offBtn">${showOff?"합계에서 뺀 내역 숨기기":`합계에서 뺀 내역 ${off.length}건 보기`}</button>`+h;
   $("items").innerHTML=h;drawBulk()}
@@ -452,6 +402,7 @@ const paceRO=new ResizeObserver(()=>{if(tab==="stats")drawPace()});paceRO.observ
 for(const t of["gesturestart","gesturechange"])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 hideAmt(!!keep("hide"));
 const hot=window.claude?.hot,boot=s=>{if(location.hash==="#help"){history.replaceState(null,"",location.pathname);goTab("help")}if(TABS[s?.tab]){tab=s.tab;view=s.view||"list";const[y,m]=s.month.split("-");month=new Date(y,m-1,1)}draw();if(s?.draft&&!s.id){openEdit(null);const v=s.draft;eType=v.type||"지출";eCat=v.cat||"";for(const[k,id]of[["name","eName"],["amount","eAmount"],["date","eDate"],["memo","eMemo"],["card","eCard"]])$(id).value=k==="amount"?(v[k]?v[k].toLocaleString():""):v[k]||"";drawPick()}};
+addEventListener("hashchange",()=>{if(location.hash==="#help"){history.replaceState(history.state,"",location.pathname);goTab("help")}});
 hot?.snapshot?.(()=>({tab,view,month:mk(month),id:editing?.id,draft:$("dlg").open?form():null}));
 if(hot?.ready)hot.ready(boot);else boot(hot?.data);
 const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);

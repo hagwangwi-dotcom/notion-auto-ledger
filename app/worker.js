@@ -5,9 +5,9 @@ export{Box}from"./box.js"; // 노션 없이 쓰는 사람의 내역 보관. 아�
 const ID="[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}";
 const ALLOW=[["POST","search"],["GET",`databases/${ID}`],["PATCH",`databases/${ID}`],["POST",`databases/${ID}/query`],["POST","pages"],["PATCH",`pages/${ID}`],["GET",`blocks/${ID}`],["PATCH",`blocks/${ID}`],["GET",`blocks/${ID}/children`]].map(([m,p])=>[m,new RegExp(`^${p}$`)]);
 const out=(status,body,extra={})=>new Response(body,{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff",...extra}});
-export default{async fetch(req,env){
+export default{async fetch(req,env,ctx){
   const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,"");
-  if(url.pathname.startsWith("/box/"))return box(req,env,url);
+  if(url.pathname.startsWith("/box/"))return box(req,env,url,ctx);
   if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);
   if(!ALLOW.some(([m,p])=>m===req.method&&p.test(path)))return out(404,'{"message":"없는 주소"}');
   const origin=req.headers.get("origin"),token=req.headers.get("x-notion-token")||"";
