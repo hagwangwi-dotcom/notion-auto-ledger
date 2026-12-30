@@ -7,7 +7,7 @@ const{S,E,D,hex,b64,fail,EC,FORM,newCode,keys,lock,open,call,opener}=Seal;
 const code=ls("box")||"",has=FORM.test(code),mode=ls("mode"),on=has&&mode!=="notion"&&mode!=="start",notion=!!(ls("token")&&ls("db"));
 /* 한쪽 연결만 지운다. 다른 쪽 가계부가 이 기기에 있으면 그대로 두고 그쪽으로 돌아간다 */
 window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localStorage.clear()}catch{}if(w==="notion")ls("mode","notion");return}
-  for(const k of w==="box"?["box","codeSaved","linkedBox","startingBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
+  for(const k of w==="box"?["box","codeSaved","linkedBox","startingBox","pushAsk","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
 window.LEDGER_BOX=on;
 /* 알림 자동화가 들어 있는 공유용 단축어의 iCloud 링크 */
 const SHORTCUT="https://www.icloud.com/shortcuts/32546f4de4994dc392aebb4e48f88585";
@@ -108,8 +108,8 @@ addEventListener("DOMContentLoaded",()=>{
   $("pushOn").onclick=async e=>{const b=e.currentTarget;b.disabled=true;pushErr("");
     try{if(await Notification.requestPermission()!=="granted")throw{name:"NotAllowedError"};const a=await start(KIND.map(x=>x[0]),true);pushErr(a.sent==="ok"?"켰어요. 확인용 알림이 곧 와요.":"켰지만 확인용 알림을 보내지 못했어요. 껐다가 다시 켜 보세요.")}catch(x){pushErr(no(x))}
     b.disabled=false;drawPush()};
-  $("pushOff").onclick=async e=>{const b=e.currentTarget;b.disabled=true;pushErr("");try{await stop();pushErr("모두 껐어요.")}catch(x){pushErr(no(x))}b.disabled=false;drawPush()};
-  $("pushKinds").onchange=async e=>{const v=e.target.dataset.push,was=kinds(),k=KIND.map(x=>x[0]).filter(x=>x===v?e.target.checked:was.includes(x));e.target.disabled=true;pushErr("");
+  $("pushOff").onclick=async e=>{ls("pushAsk","0");const b=e.currentTarget;b.disabled=true;pushErr("");try{await stop();pushErr("모두 껐어요.")}catch(x){pushErr(no(x))}b.disabled=false;drawPush()};
+  $("pushKinds").onchange=async e=>{ls("pushAsk","0");const v=e.target.dataset.push,was=kinds(),k=KIND.map(x=>x[0]).filter(x=>x===v?e.target.checked:was.includes(x));e.target.disabled=true;pushErr("");
     try{if(k.length)await start(k);else{await stop();pushErr("모두 껐어요.")}}catch(x){pushErr(no(x))}drawPush()};
   box.hidden=false;drawPush();
   /* 켜 둔 기기는 앱을 열 때마다 주소를 다시 알린다. 아이폰이 주소를 바꿔도 끊기지 않는다 */

@@ -79,11 +79,19 @@ function cached(){try{const c=JSON.parse(keep(CK)||"null");if(Array.isArray(c)&&
 
 /* ---------- 처음 할 일 ---------- */
 const MODE=BOX?"Box":"Notion";
+const PUSHABLE=BOX&&"PushManager"in window&&"serviceWorker"in navigator&&(navigator.standalone||!/iPhone|iPad/.test(navigator.userAgent));
+/* 코드 저장은 안 하면 내역을 영영 잃을 수 있어서 끝낼 때까지 남긴다. 푸시 안내는 한 번 닫으면 다시 안 나온다 */
+function todos(){
+  if(!prefsOk||!loadedAt)return{L:[]};const first=keep("starting"+MODE)==="1",on=(keep("push")||"").split(",");
+  const code={t:"내 코드 저장하기",g:"set",at:"linkBox",ok:!BOX||keep("codeSaved")===SRC.slice(-9)},link={t:"결제 알림 연결하기",g:"help",ok:raws.some(r=>r["알림 원문"])||BOX&&keep("linkedBox")===SRC.slice(-9)};
+  const push=!PUSHABLE||keep("pushAsk")==="0"?null:!on[0]?{t:"푸시 알림 켜기",g:"set",at:"pushBox"}:!on.includes("judge")?{t:"저녁 9시 알림 켜기",g:"set",at:"pushBox"}:first?{t:"푸시 알림 켜기",g:"set",at:"pushBox",ok:true}:null;
+  const L=(first?[BOX&&code,link,push]:[!code.ok&&code,push]).filter(Boolean);return{L:L.some(x=>!x.ok)?L:[],first,must:!code.ok||first&&!link.ok}}
+/* 큰 카드는 한 번에 하나만 보여준다. 꼭 할 일, 돌아보기, 푸시 안내 순서이고, 저녁 알림을 눌러 들어오면 돌아보기가 먼저다 */
+let judgeFirst=false;
 function drawStart(){
-  const L=[...(BOX?[["내 코드 저장하기","set",keep("codeSaved")===SRC.slice(-9)]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])||BOX&&keep("linkedBox")===SRC.slice(-9)]];
-  const on=keep("starting"+MODE)==="1"&&prefsOk&&!!loadedAt&&L.some(x=>!x[2]);
-  $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>처음 할 일</b><button class="bare" data-startx="1">그만 보기</button></div>${L.map(([t,g,ok],i)=>`<button class="todo" data-tab="${g}"><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
-document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting"+MODE,"0");drawStart()}},true);
+  const{L,first,must}=todos(),j=!!$("judge").querySelector("[data-jid]"),on=L.length&&!(j&&(judgeFirst||!must));if(on)$("judge").innerHTML="";if(!j&&loadedAt&&prefsOk&&!loading)judgeFirst=false;
+  $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>${first?"처음 할 일":"할 일"}</b>${L.some(x=>!x.ok&&x.at!=="linkBox")?'<button class="bare" data-startx="1">그만 보기</button>':""}</div>${L.map(({t,g,at,ok},i)=>`<button class="todo" data-tab="${g}"${at?` data-at="${at}"`:""}><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
+document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting"+MODE,"0");keep("pushAsk","0");draw()}},true);
 
 /* ---------- 설정 저장 ---------- */
 let saving=Promise.resolve();
@@ -109,7 +117,7 @@ const bar=(v,max,over,st="",mark=0)=>`<div class="track${mark?" mk":""}">${mark?
 function drawHero(){
   const now=new Date(),cur=isNow(),all=inMonth(month),spent=sum(all),inc=sum(inMonth(month,"수입")),B=who?0:+(prefs.budget||0);
   const before=inMonth(shift(month,-1)).filter(x=>!cur||nth(x.date)<=nth(now)),diff=spent-sum(before);
-  drawStart();$("hero").classList.toggle("small",tab!=="list");const flat=["budget","rules","help","set"].includes(tab);$("hero").classList.toggle("plain",flat);$("monthNav").hidden=$("eye").hidden=flat;$("pageT").textContent=TABS[tab];
+  $("hero").classList.toggle("small",tab!=="list");const flat=["budget","rules","help","set"].includes(tab);$("hero").classList.toggle("plain",flat);$("monthNav").hidden=$("eye").hidden=flat;$("pageT").textContent=TABS[tab];
   $("monthBtn").textContent=(month.getFullYear()===now.getFullYear()?"":month.getFullYear()+"년 ")+(month.getMonth()+1)+"월";if(SD()>1){const a=pStart(month),b=new Date(pStart(shift(month,1))-864e5);$("monthBtn").textContent=`${a.getMonth()+1}.${a.getDate()}~${b.getMonth()+1}.${b.getDate()}`}$("next").disabled=cur;
   const unknown=!loadedAt&&!rows.length;$("total").textContent=unknown?"–":won(spent);$("totalL").hidden=flat||tab==="list";$("totalL").textContent=SD()>1?"이 기간에 쓴 돈":cur?"이번 달 쓴 돈":`${month.getMonth()+1}월에 쓴 돈`;
   $("compare").innerHTML=!before.length?"":diff===0?"지난달과 같아요":`지난달${cur?" 이맘때":""}보다 <b>${W(Math.abs(diff))} ${diff>0?"더":"덜"}</b> 썼어요`;
@@ -140,7 +148,7 @@ let judging=Promise.resolve();
 function judge(id,v,quiet){
   const r=raws.find(r=>r.url.includes(id));if(!r)return;const old=r["돈 평가"]||null;
   const put=k=>{k?r["돈 평가"]=k:delete r["돈 평가"];rebuild();keepRows();draw()};put(v);
-  judging=judging.then(()=>write(id,{"돈 평가":v})).catch(e=>{put(old);toast("고른 것을 저장하지 못했어요. "+why(e))});
+  judging=judging.then(()=>write(id,{"돈 평가":v})).catch(e=>{put(old);toast("고른 것을 저장하지 못했어요. "+why(e).replace("다시 불러와","다시 골라"))});
   if(quiet)return;const left=waiting().length;toast(left?`‘${v}’로 골랐어요`:"최근 결제를 다 골랐어요",()=>{judge(id,old,true)})}
 function skipOne(id){const a=[...skipped(),id].slice(-300);keep("skip",JSON.stringify(a));if(keep("push"))Seal.saved.skip(a).catch(()=>{});draw()}
 function drawRegret(){
@@ -179,7 +187,7 @@ function drawCal(items){
   const short=v=>!v?"":Math.abs(v)>=1e4?(v/1e4).toFixed(Math.abs(v)<1e5?1:0).replace(".0","")+"만":v.toLocaleString();
   $("cal").innerHTML=[..."일월화수목금토"].map(d=>`<span class="mute">${d}</span>`).join("")+"<span></span>".repeat(pStart(month).getDay())+Array.from({length:n},(_,i)=>{const a=pStart(month);a.setDate(a.getDate()+i);const k=dk(a),v=by[k]||0;return`<button data-day="${k}" style="--v:${v>0?Math.min(100,15+85*v/top):0}" class="${k===today?"today":""}" ${k>today?"disabled":""} aria-pressed="${k===day}" aria-label="${a.getMonth()+1}월 ${a.getDate()}일 ${won(v)}"><b style="font-weight:500">${SD()>1&&(a.getDate()===1||!i)?a.getMonth()+1+"/":""}${a.getDate()}</b><small class="num">${short(v)}</small></button>`}).join("")}
 function drawList(){
-  const items=rows.filter(x=>inP(x.date)&&mine(x));drawWho();drawJudge();drawAlerts();drawCal(items);
+  const items=rows.filter(x=>inP(x.date)&&mine(x));drawWho();drawJudge();drawStart();drawAlerts();drawCal(items);
   $("segList").setAttribute("aria-pressed",view==="list");$("segCal").setAttribute("aria-pressed",view==="cal");$("calBox").hidden=view!=="cal";$("q").hidden=!finding&&!$("q").value&&innerWidth<860;$("find").setAttribute("aria-expanded",!$("q").hidden);
   const tot={};for(const x of items)if(x.state==="ok")for(const p of parts(x))tot[p.c]=(tot[p.c]||0)+Math.abs(p.v);if(fcat&&!tot[fcat])fcat="";
   const list=Object.keys(tot).sort((a,b)=>(a==="수입")-(b==="수입")||tot[b]-tot[a]);
@@ -243,7 +251,7 @@ function draw(){
   document.querySelectorAll(".tab").forEach(t=>t.hidden=t.id!=="tab-"+tab);document.querySelectorAll("nav button").forEach(b=>b.dataset.tab===tab?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));
   const todo=rows.filter(x=>x.state==="check").length+dupes().length+asks().length+gapsAll().length;$("badge").textContent=todo;$("badge").hidden=$("dot").hidden=!todo;
   $("when").textContent=loadedAt?new Date(loadedAt).toLocaleTimeString("ko-KR",{hour:"numeric",minute:"2-digit"})+"에 불러왔어요":"";$("add").hidden=tab!=="list"||!!sel;
-  drawHero();drawWho();drawBulk();({list:drawList,stats:drawStats,fixed:drawFixed,cards:drawFixed}[tab]||drawSet)()}
+  drawHero();drawWho();drawBulk();({list:drawList,stats:drawStats,fixed:drawFixed,cards:drawFixed}[tab]||drawSet)();openWant()}
 function go(to){month=to;day="";draw();if(shift(month,-1)<since){since=shift(month,-6);load()}}
 /* 다른 화면에서 뒤로 가면 앱이 닫히지 않고 내역으로 돌아온다 */
 function goTab(t){tab=t;side(false);draw();scrollTo(0,0);try{if(t!=="list"&&!history.state?.tab)history.pushState({tab:1},"");else if(t==="list"&&history.state?.tab)history.back()}catch{}}
@@ -294,7 +302,7 @@ function openEdit(x,pre={}){
   dep=new Set(x?rows.filter(y=>y.forId===x.id).map(y=>y.id):[]);base=x?.total??(x?.raw&&x.type==="지출"&&x.parsed>x.amount?x.parsed:x?.amount)??toNum($("eAmount").value);nShare=x?.total&&!dep.size?Math.max(1,Math.round(x.total/Math.max(1,x.amount))):1;$("eShare").open=!!x?.total;
   extra=x?.split&&eType==="지출"?x.split.slice(1).map(p=>({...p})):[];if(extra.length){eCat=x.split[0].c;const t=x.split.reduce((s,p)=>s+p.v,0);if(t!==x.amount)extra.forEach(p=>p.v=Math.round(p.v*x.amount/t))}
   drawQuick();$("eDel").hidden=!x;$("eAmount").placeholder="0원";
-  $("eRaw").hidden=!x?.raw;$("eRaw").textContent=x?.raw?"받은 알림: "+x.raw:"";$("eErr").textContent="";drawPick();opened=form();$("dlg").showModal();$("dlg").scrollTop=0;(!x||x.state==="check"?$("eAmount"):$("dlgT")).focus()}
+  const fx=x?.state==="check"&&x.foreign;$("eForeign").hidden=!fx;$("eForeign").textContent=fx?`${fx} 결제예요. 카드 앱에 나온 원화 금액을 적어 주세요.`:"";$("eRaw").hidden=!x?.raw;$("eRaw").textContent=x?.raw?"받은 알림: "+x.raw:"";$("eErr").textContent="";drawPick();opened=form();$("dlg").showModal();$("dlg").scrollTop=0;(!x||x.state==="check"?$("eAmount"):$("dlgT")).focus()}
 $("eName").oninput=()=>{if(!catTouched&&eType==="지출"){const n=$("eName").value.trim(),old=rows.find(r=>r.type==="지출"&&norm(r.name)===norm(n));eCat=n?(old?catOf(old):guess(n)):"";$("eAmount").placeholder=old&&!editing?`지난번 ${won(old.amount||0)}`:"0원"}drawPick()};
 $("eAmount").addEventListener("input",()=>{if(!shareOn())base=toNum($("eAmount").value);drawShare();drawSplit()});
 $("edit").addEventListener("submit",async e=>{
@@ -326,7 +334,7 @@ $("edit").addEventListener("submit",async e=>{
 document.addEventListener("click",async e=>{
   if(e.target===$("dlg")){closeEdit();return}if(e.target===$("dlg2")){e.target.close();return}
   const b=e.target.closest("button");if(!b)return;const d=b.dataset;
-  if(d.tab)goTab(d.tab);
+  if(d.tab){goTab(d.tab);if(d.at)$(d.at).closest("section").scrollIntoView()}
   else if(d.color){setColor(d.color);savePrefs(n=>{n.color=d.color})}
   else if(d.etype){eType=d.etype;drawPick()}
   else if(d.ecat){eCat=d.ecat;catTouched=true;drawPick()}
@@ -394,12 +402,19 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&loadedAt&
 let lastY=0;addEventListener("scroll",()=>{const y=Math.max(0,Math.min(scrollY,document.documentElement.scrollHeight-innerHeight));if(y<40)document.body.classList.remove("down");else if(Math.abs(y-lastY)>8)document.body.classList.toggle("down",y>lastY);else return;lastY=y},{passive:true});
 const paceRO=new ResizeObserver(()=>{if(tab==="stats")drawPace()});paceRO.observe($("pace"));
 
+/* 푸시 알림을 눌러 들어왔을 때. 결제 알림은 그 결제를, 저녁 알림은 돌아보기를 연다 */
+let want="",again=false;
+function arrive(){
+  const m=location.hash.match(/^#(judge|pay-([\w-]+))$/);if(!m)return;history.replaceState(history.state,"",location.pathname);
+  if($("dlg").open)return;judgeFirst=m[1]==="judge";want=m[2]||"";again=false;month=pm(new Date());view="list";if(tab!=="list")goTab("list");else draw();if(loadedAt)load()}
+function openWant(){
+  if(!want||!loadedAt||loading||!prefsOk)return;const x=rows.find(x=>x.id===want);if(!x&&!again){again=true;load();return}want="";if($("dlg").open)return;if(x)openEdit(x);else toast("이 결제를 찾지 못했어요. 지웠거나 아직 도착하지 않았어요.")}
 /* ---------- 시작 ---------- */
 /* 아이폰 사파리는 확대 금지 설정을 무시할 수 있어서 직접 막는다 */
 for(const t of["gesturestart","gesturechange"])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 hideAmt(!!keep("hide"));
-const hot=window.claude?.hot,boot=s=>{if(location.hash==="#help"){history.replaceState(null,"",location.pathname);goTab("help")}if(TABS[s?.tab]){tab=s.tab;view=s.view||"list";const[y,m]=s.month.split("-");month=new Date(y,m-1,1)}draw();if(s?.draft&&!s.id){openEdit(null);const v=s.draft;eType=v.type||"지출";eCat=v.cat||"";for(const[k,id]of[["name","eName"],["amount","eAmount"],["date","eDate"],["memo","eMemo"],["card","eCard"]])$(id).value=k==="amount"?(v[k]?v[k].toLocaleString():""):v[k]||"";drawPick()}};
-addEventListener("hashchange",()=>{if(location.hash==="#help"){history.replaceState(history.state,"",location.pathname);goTab("help")}});
+const hot=window.claude?.hot,boot=s=>{if(location.hash==="#help"){history.replaceState(null,"",location.pathname);goTab("help")}if(TABS[s?.tab]){tab=s.tab;view=s.view||"list";const[y,m]=s.month.split("-");month=new Date(y,m-1,1)}draw();arrive();if(s?.draft&&!s.id){openEdit(null);const v=s.draft;eType=v.type||"지출";eCat=v.cat||"";for(const[k,id]of[["name","eName"],["amount","eAmount"],["date","eDate"],["memo","eMemo"],["card","eCard"]])$(id).value=k==="amount"?(v[k]?v[k].toLocaleString():""):v[k]||"";drawPick()}};
+addEventListener("hashchange",()=>{if(location.hash==="#help"){history.replaceState(history.state,"",location.pathname);goTab("help")}else arrive()});
 hot?.snapshot?.(()=>({tab,view,month:mk(month),id:editing?.id,draft:$("dlg").open?form():null}));
 if(hot?.ready)hot.ready(boot);else boot(hot?.data);
 const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);

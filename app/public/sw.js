@@ -38,7 +38,7 @@ async function show(d){
   let m=PLAIN[d.k]||PLAIN.pay;
   const make={pay:()=>pay(d.id),judge,week}[d.k];
   if(make)try{const now=new Date();m=await Promise.race([load(now).then(()=>make(now)),new Promise((_,no)=>setTimeout(no,15e3))])}catch{}
-  await self.registration.showNotification(m[0],{body:m[1],icon:"icon-192.png",tag:d.k==="pay"?"pay-"+(d.id||Date.now()):d.k,data:{go:"/"}})}
+  await self.registration.showNotification(m[0],{body:m[1],icon:"icon-192.png",tag:d.k==="pay"?"pay-"+(d.id||Date.now()):d.k,data:{go:d.k==="pay"&&/^[\w-]+$/.test(d.id||"")?"/#pay-"+d.id:d.k==="judge"?"/#judge":"/"}})}
 self.addEventListener("push",e=>{let d={k:"pay"};try{d=e.data.json()}catch{}e.waitUntil(line=line.catch(()=>{}).then(()=>show(d)))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const go=e.notification.data?.go||"/";
-  e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async L=>{const w=L[0];if(!w)return self.clients.openWindow(go);await w.focus().catch(()=>{});return w.navigate(go).catch(()=>{})}))});
+  e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async L=>{const w=L[0];if(!w)return self.clients.openWindow(go);await w.focus().catch(()=>{});return w.navigate(go).catch(()=>self.clients.openWindow(go)).catch(()=>{})}))});

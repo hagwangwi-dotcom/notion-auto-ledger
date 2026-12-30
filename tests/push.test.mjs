@@ -60,8 +60,8 @@ test("기기는 다섯 대까지만 남긴다",async t=>{const{x}=fake(0);t.mock
 
 /* 받은 기기가 만드는 문구 */
 const src=f=>fs.readFileSync(new URL("../app/public/"+f,import.meta.url),"utf8");
-function phone(prefs,rows,fail,skip){
-  const out=[],on={},self={addEventListener:(k,f)=>on[k]=f,registration:{showNotification:async(t,o)=>out.push([t,o.body])}};
+function phone(prefs,rows,fail,skip,opened=[]){
+  const out=[],on={},self={clients:{matchAll:async()=>[],openWindow:async u=>{opened.push(u)}},addEventListener:(k,f)=>on[k]=f,registration:{showNotification:async(t,o)=>{out.push([t,o.body]);let w;on.notificationclick({notification:{data:o.data,close(){}},waitUntil:x=>w=x});await w}}};
   const c=vm.createContext({self,setTimeout,Date,structuredClone,importScripts(...a){for(const f of a)if(f!=="seal.js")vm.runInContext(src(f),c)},
     Seal:{saved:{get:async()=>fail?null:{},skip:async()=>skip},info:async()=>({}),prefs:async()=>prefs,opener:()=>async r=>r.o,call:async()=>({rows,more:false}),row:(r,o)=>({...o,url:"/#"+r.id,"기록 시각":new Date(r.at).toISOString()})}});
   vm.runInContext(src("sw.js"),c);return async d=>{let p;on.push({data:{json:()=>d},waitUntil:x=>p=x});await p;return out.at(-1)}}
@@ -96,6 +96,8 @@ test("월요일에는 지난주를 요약한다",async t=>{
   assert.deepEqual(await p({k:"week"}),["지난주에 40,000원 썼어요","그 전주보다 10,000원 덜 썼어요. 마트·편의점에 30,000원으로 가장 많이 썼어요. 아까운 돈은 10,000원이에요."]);
   assert.equal((await phone({},[])({k:"week"}))[0],"지난주에는 적힌 결제가 없어요")});
 test("계산을 못 해도 알림은 띄운다",async()=>{const p=phone({},[],true);for(const k of["pay","judge","week","hello","처음 보는 것"])assert.ok((await p({k,id:id(1)}))[0])});
+
+test("알림을 누르면 그 결제나 돌아보기가 열린다",async()=>{const go=[],p=phone({},[],true,[],go);for(const d of[{k:"pay",id:id(7)},{k:"pay"},{k:"judge"},{k:"week"},{k:"hello"}])await p(d);assert.deepEqual(go,["/#pay-"+id(7),"/","/#judge","/","/"])});
 
 /* 서버까지 이어서 */
 const U=process.env.BOX_URL,local=/localhost|127\.0/.test(U||"");
