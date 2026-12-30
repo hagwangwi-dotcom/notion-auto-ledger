@@ -4,8 +4,7 @@ importScripts("seal.js","parser.js","calc.js");
 self.addEventListener("install",()=>self.skipWaiting());
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 
-const PLAIN={hello:["푸시 알림을 켰어요","이렇게 알려드릴게요."],pay:["새 결제가 적혔어요","눌러서 확인해 보세요."],week:["지난주 요약이 나왔어요","눌러서 확인해 보세요."],
-  quiet:["3일 동안 결제 알림이 없어요","카드를 썼다면 단축어 자동화가 켜져 있는지 확인해 주세요."]};
+const PLAIN={hello:["푸시 알림을 켰어요","이렇게 알려드릴게요."],pay:["새 결제가 적혔어요","눌러서 확인해 보세요."],week:["지난주 요약이 나왔어요","눌러서 확인해 보세요."]};
 async function load(now){
   const K=await Seal.saved.get();if(!K)throw 0;const i=await Seal.info(K),read=Seal.opener(K,async()=>i);
   prefs=await Seal.prefs(K,i);month=pm(now);const since=+pStart(shift(month,-2)),got=[];let c="";
@@ -28,7 +27,7 @@ let line=Promise.resolve();
 async function show(d){
   let m=PLAIN[d.k]||PLAIN.pay;
   if(d.k==="pay"||d.k==="week")try{const now=new Date();m=await Promise.race([load(now).then(()=>d.k==="pay"?pay(d.id):week(now)),new Promise((_,no)=>setTimeout(no,15e3))])}catch{}
-  await self.registration.showNotification(m[0],{body:m[1],icon:"icon-192.png",tag:d.k==="pay"?"pay-"+(d.id||Date.now()):d.k,data:{go:d.k==="quiet"?"/#help":"/"}})}
+  await self.registration.showNotification(m[0],{body:m[1],icon:"icon-192.png",tag:d.k==="pay"?"pay-"+(d.id||Date.now()):d.k,data:{go:"/"}})}
 self.addEventListener("push",e=>{let d={k:"pay"};try{d=e.data.json()}catch{}e.waitUntil(line=line.catch(()=>{}).then(()=>show(d)))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const go=e.notification.data?.go||"/";
   e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async L=>{const w=L[0];if(!w)return self.clients.openWindow(go);await w.focus().catch(()=>{});return w.navigate(go).catch(()=>{})}))});

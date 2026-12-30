@@ -3,7 +3,7 @@
 import{test}from"node:test";import assert from"node:assert/strict";import fs from"node:fs";import vm from"node:vm";import http from"node:http";import{randomBytes,createHash}from"node:crypto";
 import{registerHooks}from"node:module";import{DatabaseSync}from"node:sqlite";
 registerHooks({resolve:(s,c,n)=>s==="cloudflare:workers"?{url:"data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env}}",shortCircuit:true}:n(s,c)});
-const{Box,monday,quietAt}=await import("../app/box.js"),{allowed,newKey,send}=await import("../app/push.js");
+const{Box,monday}=await import("../app/box.js"),{allowed,newKey,send}=await import("../app/push.js");
 const S=crypto.subtle,E=new TextEncoder(),EC={name:"ECDH",namedCurve:"P-256"},b=u=>Buffer.from(u).toString("base64url"),kst=(...a)=>Date.UTC(...a)-9*36e5,DAY=864e5;
 
 /* 푸시 서버 흉내. 받은 것을 표준대로 풀고 서명을 확인한다 */
@@ -20,8 +20,6 @@ const listen=(port,on)=>new Promise(r=>{const s=http.createServer((q,a)=>{const 
 
 test("월요일 아침 8시 30분을 고른다",()=>{
   assert.equal(monday(kst(2027,0,4,8,29)),kst(2027,0,4,8,30));assert.equal(monday(kst(2027,0,4,8,30)),kst(2027,0,11,8,30));assert.equal(monday(kst(2027,0,3,23,59)),kst(2027,0,4,8,30));assert.equal(monday(kst(2027,0,6,12)),kst(2027,0,11,8,30))});
-test("끊김 알림은 3일 뒤, 한밤중이면 아침 10시",()=>{
-  assert.equal(quietAt(kst(2027,0,4,13,5)),kst(2027,0,7,13,5));assert.equal(quietAt(kst(2027,0,4,2)),kst(2027,0,7,10));assert.equal(quietAt(kst(2027,0,4,23)),kst(2027,0,8,10))});
 test("푸시 서버로만 보낸다",()=>{
   for(const u of["https://web.push.apple.com/abc","https://fcm.googleapis.com/fcm/send/x","https://updates.push.services.mozilla.com/wpush/v2/x"])assert.ok(allowed(u),u);
   for(const u of["http://web.push.apple.com/a","https://example.com/","https://web.push.apple.com.example.com/","https://notpush.apple.com/","https://web.push.apple.com:8443/","https://a@web.push.apple.com/","http://localhost:9977/x","x"])assert.ok(!allowed(u),u)});
@@ -37,14 +35,12 @@ function fake(t0){
   const sql={exec(q,...a){const p=db.prepare(q),r=/^\s*SELECT/i.test(q)?p.all(...a):(p.run(...a),[]);return{toArray:()=>r,one:()=>r[0]}}};
   const x=new Box({storage:{sql,get:async k=>kv.get(k),put:async(k,v)=>{kv.set(k,v)},setAlarm:async t=>{c.alarm=t},deleteAlarm:async()=>{c.alarm=null},deleteAll:async()=>{}},blockConcurrencyWhile:f=>f()},{});
   x.push=async d=>{c.sent.push(d.k);return[]};x.create({read:"r",add_:"a",pub:"p",priv:"q"});return{x,c}}
-test("끊김과 월요일 알림을 제때 한 번씩만 보낸다",async t=>{
-  const T=kst(2027,0,5,13);t.mock.timers.enable({apis:["Date"],now:T});const{x,c}=fake(T),go=async to=>{c.now=to;t.mock.timers.setTime(to)},fire=async()=>{await go(c.alarm);await x.alarm()};
-  await x.subscribe({endpoint:"e",p256dh:"k",auth:"a",kinds:"pay,week,quiet"});assert.equal(c.alarm,kst(2027,0,11,8,30));
-  await x.seen(true);assert.equal(c.alarm,T+3*DAY); // 첫 알림이 오면 끊김을 예약한다
-  await go(T+DAY);await x.seen(true);await fire();assert.deepEqual(c.sent,[]);assert.equal(c.alarm,T+4*DAY); // 그 사이 알림이 왔으면 미룬다
-  await fire();assert.deepEqual(c.sent,["quiet"]);assert.equal(c.alarm,kst(2027,0,11,8,30));
-  await fire();assert.deepEqual(c.sent,["quiet","week"]);assert.equal(c.alarm,kst(2027,0,18,8,30));await x.alarm();assert.equal(c.sent.length,2);
-  await go(kst(2027,0,12,12));await x.seen(true);assert.equal(c.alarm,kst(2027,0,15,12)); // 다시 이어지면 끊김을 새로 예약한다
+test("월요일 알림을 제때 한 번씩만 보낸다",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:kst(2027,0,5,13)});const{x,c}=fake(0),go=to=>t.mock.timers.setTime(to),M=kst(2027,0,11,8,30);
+  x.sql.exec("CREATE TABLE timer(week INTEGER,quiet INTEGER)"); // 처음 배포한 표에도 그대로 쓸 수 있다
+  await x.subscribe({endpoint:"e",p256dh:"k",auth:"a",kinds:"pay,week"});assert.equal(c.alarm,M);
+  go(M-DAY);await x.seen(true);await x.alarm();assert.deepEqual(c.sent,[]);assert.equal(c.alarm,M);
+  go(M);await x.alarm();assert.deepEqual(c.sent,["week"]);assert.equal(c.alarm,M+7*DAY);await x.alarm();assert.equal(c.sent.length,1);
   await x.subscribe({endpoint:"e",p256dh:"k",auth:"a",kinds:"pay"});assert.equal(c.alarm,null);
   await x.subscribe({endpoint:"e",kinds:""});assert.equal(x.subs().length,0)});
 test("기기는 다섯 대까지만 남긴다",async t=>{const{x}=fake(0);t.mock.timers.enable({apis:["Date"],now:1e12});for(let i=0;i<7;i++){t.mock.timers.tick(1e3);await x.subscribe({endpoint:"e"+i,p256dh:"k",auth:"a",kinds:"pay"})}assert.deepEqual(x.subs().map(s=>s.endpoint).sort(),["e2","e3","e4","e5","e6"])});
@@ -70,7 +66,7 @@ test("월요일에는 지난주를 요약한다",async t=>{
   const p=phone({},[R(1,d(4,0),"예시카드","승인 | 10,000원 | 예시카페",{"돈 평가":"아까워요"}),R(2,d(10,23),"예시카드","승인 | 30,000원 | 가나마트"),R(3,d(3,23),"예시카드","승인 | 50,000원 | 가나마트"),R(4,d(11,1),"예시카드","승인 | 7,000원 | 예시카페")]);
   assert.deepEqual(await p({k:"week"}),["지난주에 40,000원 썼어요","그 전주보다 10,000원 덜 썼어요. 마트·편의점에 30,000원으로 가장 많이 썼어요. 아까운 돈은 10,000원이에요."]);
   assert.equal((await phone({},[])({k:"week"}))[0],"지난주에는 적힌 결제가 없어요")});
-test("계산을 못 해도 알림은 띄운다",async()=>{const p=phone({},[],true);for(const k of["pay","week","quiet","hello","처음 보는 것"])assert.ok((await p({k,id:id(1)}))[0])});
+test("계산을 못 해도 알림은 띄운다",async()=>{const p=phone({},[],true);for(const k of["pay","week","hello","처음 보는 것"])assert.ok((await p({k,id:id(1)}))[0])});
 
 /* 서버까지 이어서 */
 const U=process.env.BOX_URL,local=/localhost|127\.0/.test(U||"");

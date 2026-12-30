@@ -89,8 +89,8 @@ addEventListener("DOMContentLoaded",()=>{
   $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
   K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last,i.bad)}).catch(()=>{});
   /* 푸시 알림. 아이폰은 홈 화면에 추가한 앱에서만 받을 수 있다 */
-  const box=$("pushBox"),KIND=[["pay","결제가 적힐 때","금액과 이번 달 쓴 돈, 남은 예산을 알려줘요."],["week","월요일 아침 요약","지난주에 쓴 돈을 오전 8시 30분에 알려줘요."],["quiet","알림이 끊겼을 때","3일 동안 결제 알림이 없으면 알려줘요."]];
-  const sw=()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(()=>navigator.serviceWorker.ready),kinds=()=>(ls("push")||"").split(",").filter(Boolean);
+  const box=$("pushBox"),KIND=[["pay","결제가 적힐 때","금액과 이번 달 쓴 돈, 남은 예산을 알려줘요."],["week","월요일 아침 요약","지난주에 쓴 돈을 오전 8시 30분에 알려줘요."]];
+  const sw=()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(()=>navigator.serviceWorker.ready),kinds=()=>(ls("push")||"").split(",").filter(k=>KIND.some(x=>x[0]===k));
   const tell=async(s,k,hello)=>{const j=s.toJSON();return call(await K(),"POST","push",{endpoint:j.endpoint,p256dh:j.keys?.p256dh,auth:j.keys?.auth,kinds:k,hello})};
   const stop=async()=>{if(!ls("push"))return;const s=await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
     if(s){await tell(s,[]).catch(()=>{});await s.unsubscribe()}await Seal.saved.clear();ls("push",null)};
@@ -113,7 +113,7 @@ addEventListener("DOMContentLoaded",()=>{
     try{if(k.length)await start(k);else{await stop();pushErr("모두 껐어요.")}}catch(x){pushErr(no(x))}drawPush()};
   box.hidden=false;drawPush();
   /* 켜 둔 기기는 앱을 열 때마다 주소를 다시 알린다. 아이폰이 주소를 바꿔도 끊기지 않는다 */
-  if(kinds().length&&"Notification"in window&&Notification.permission==="granted")start(kinds()).catch(()=>{});
+  if(kinds().length&&"Notification"in window&&Notification.permission==="granted")start(kinds()).catch(()=>{});else if(ls("push")&&!kinds().length)stop().catch(()=>{}).then(drawPush);
   $("logout").onclick=async()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;await stop().catch(()=>{});window.LEDGER_FORGET("box");location.reload()};
   const w=$("boxWipe");w.hidden=false;w.onclick=async()=>{if(!confirm("서버에 있는 내역과 설정을 모두 지울까요? 되돌릴 수 없어요."))return;try{await stop().catch(()=>{});await call(await K(),"DELETE","all");window.LEDGER_FORGET("box");location.reload()}catch(e){alert(why(e))}}});
 })();
