@@ -32,5 +32,5 @@ const prefs=async(K,i)=>i.meta?JSON.parse(D.decode(await open(K.aes,"meta",i.met
 /* 푸시 알림이 왔을 때 앱이 꺼져 있어도 내역을 풀 수 있게, 푸시를 켠 기기에만 열쇠를 넣어 둔다. 열쇠는 꺼내 볼 수 없는 형태다 */
 const db=f=>new Promise((ok,no)=>{const q=indexedDB.open("ledger-push",1);q.onupgradeneeded=()=>q.result.createObjectStore("k");q.onerror=()=>no(q.error);
   q.onsuccess=()=>{const d=q.result,t=d.transaction("k","readwrite"),x=f(t.objectStore("k"));t.oncomplete=()=>{d.close();ok(x.result)};t.onabort=t.onerror=()=>{d.close();no(t.error)}}});
-const saved={get:()=>db(s=>s.get("K")),set:K=>db(s=>s.put({id:K.id,read:K.read,aes:K.aes},"K")),clear:()=>db(s=>s.clear())};
+const saved={get:()=>db(s=>s.get("K")),set:K=>db(s=>s.put({id:K.id,read:K.read,aes:K.aes},"K")),clear:()=>db(s=>s.clear()),skip:v=>db(s=>v?s.put(v,"skip"):s.get("skip"))};
 return{prefs,saved,S,E,D,hex,b64,fail,EC,FORM,newCode,keys,lock,open,call,info,opener,row}})();

@@ -8,9 +8,11 @@ import{allowed,newKey,send}from"./push.js";
 import"./public/parser.js"; // 결제 알림인지 가리는 데만 쓴다
 const MAX_ROWS=20000,KEEP_GONE=30*864e5,PAGE=300;
 const out=(status,o)=>new Response(JSON.stringify(o),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
-/* 푸시 알림의 때. 월요일 아침 8시 30분 (한국 시간) */
-const DAY=864e5,KST=9*36e5,KINDS=["pay","week"],MAX_PUSH=5;
+/* 푸시 알림의 때. 월요일 아침 8시 30분, 매일 저녁 9시 (한국 시간) */
+const DAY=864e5,KST=9*36e5,KINDS=["pay","judge","week"],MAX_PUSH=5;
 export const monday=t=>{const k=t+KST,d=Math.floor(k/DAY),x=(d+3)%7;let m=(d-x)*DAY+8.5*36e5;if(m<=k)m+=7*DAY;return m-KST};
+export const night=t=>{const k=t+KST;let m=Math.floor(k/DAY)*DAY+21*36e5;if(m<=k)m+=DAY;return m-KST};
+const WHEN={judge:night,week:monday};
 const enc=new TextEncoder(),b64=u=>{let s="";for(const x of u)s+=String.fromCharCode(x);return btoa(s)};
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(s)))].map(x=>x.toString(16).padStart(2,"0")).join("");
 
@@ -49,22 +51,26 @@ export class Box extends DurableObject{
   subs(){return this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='push'").toArray().length?this.sql.exec("SELECT * FROM push").toArray():[]}
   async subscribe(s){
     this.sql.exec("CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY,p256dh TEXT,auth TEXT,kinds TEXT,at INTEGER)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS timer(week INTEGER)");
     if(!s.kinds)this.sql.exec("DELETE FROM push WHERE endpoint=?",s.endpoint);
     else{
       this.sql.exec("INSERT INTO push VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh,auth=excluded.auth,kinds=excluded.kinds,at=excluded.at",s.endpoint,s.p256dh,s.auth,s.kinds,Date.now());
       this.sql.exec("DELETE FROM push WHERE endpoint NOT IN(SELECT endpoint FROM push ORDER BY at DESC LIMIT ?)",MAX_PUSH)}
     await this.plan()}
-  /* 다음에 깨어날 때(다음 월요일)를 정한다 */
+  /* 다음에 보낼 때. 처음 배포한 timer 표가 있으면 옮겨 담는다 */
+  due(){
+    this.sql.exec("CREATE TABLE IF NOT EXISTS due(k TEXT PRIMARY KEY,at INTEGER)");
+    if(this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='timer'").toArray().length){this.sql.exec("INSERT OR IGNORE INTO due SELECT 'week',week FROM timer WHERE week IS NOT NULL");this.sql.exec("DROP TABLE timer")}
+    return this.sql.exec("SELECT * FROM due").toArray()}
   async plan(){
-    const on=this.subs().some(s=>s.kinds.split(",").includes("week")),old=this.sql.exec("SELECT week FROM timer").toArray()[0]?.week,week=on?(old>Date.now()?old:monday(Date.now())):null;
-    this.sql.exec("DELETE FROM timer");this.sql.exec("INSERT INTO timer(week) VALUES(?)",week);
-    if(week)await this.ctx.storage.setAlarm(week);else await this.ctx.storage.deleteAlarm()}
+    const on=new Set(this.subs().flatMap(s=>s.kinds.split(","))),was=this.due(),now=Date.now(),next=[];this.sql.exec("DELETE FROM due");
+    for(const k in WHEN)if(on.has(k)){const o=was.find(x=>x.k===k)?.at,at=o>now?o:WHEN[k](now);next.push(at);this.sql.exec("INSERT INTO due VALUES(?,?)",k,at)}
+    if(next.length)await this.ctx.storage.setAlarm(Math.min(...next));else await this.ctx.storage.deleteAlarm()}
   async alarm(){
     if(!this.info()||!this.subs().length)return;
-    const t=this.sql.exec("SELECT week FROM timer").toArray()[0]?.week,due=t&&t<=Date.now();
+    const now=Date.now(),L=this.due().filter(x=>x.at<=now);
     await this.plan(); // 다시 실행돼도 같은 알림을 두 번 보내지 않게, 보내기 전에 다음 때부터 정한다
-    if(due)await this.push({k:"week"})}
+    // 하루 동안 새로 적히고 아직 손대지 않은 내역이 없으면 저녁 알림은 쉰다. 무슨 내역인지는 서버가 모른다
+    for(const{k}of L)if(k!=="judge"||this.sql.exec("SELECT 1 FROM rows WHERE at>? AND gone IS NULL AND rev=1 LIMIT 1",now-DAY).toArray().length)await this.push({k})}
   async push(data,only){
     const L=this.subs().filter(s=>only?s.endpoint===only:s.kinds.split(",").includes(data.k));if(!L.length)return[];
     const key=await this.env.BOX.get(this.env.BOX.idFromName("push-key")).pushKey();

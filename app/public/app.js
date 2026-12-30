@@ -125,10 +125,7 @@ function row(x){
   const amt=x.amount===null?(x.foreign||"금액 없음"):(x.type==="수입"?"+":x.cancel?"−":"")+won(x.amount);
   return`<button class="item ${x.state==="off"?"off":""}" data-id="${esc(x.id)}" ${sel?`aria-pressed="${sel.has(x.id)}"`:""}>${sel?'<i class="ck"></i>':""}${ic(c)}<span class="t"><b>${esc(x.name)}</b><small>${esc(sub.join(" · "))}</small></span><span class="num ${x.type==="수입"||x.cancel?"in":x.state==="check"?"bad":""}">${esc(amt)}</span></button>`}
 /* ---------- 잘 쓴 돈, 아까운 돈 ---------- */
-const GOOD="잘 썼어요",BAD="아까워요",judged=x=>x.judge===GOOD||x.judge===BAD;
 const skipped=()=>{try{return new Set(JSON.parse(keep("skip")||"[]"))}catch{return new Set()}};
-/* 고를 수 있는 결제: 취소와 고정지출은 빼고 내가 쓴 돈만 */
-const canJudge=x=>x.state==="ok"&&x.type==="지출"&&x.net>0&&mine(x)&&!(prefs.fixed||[]).some(f=>norm(x.name).includes(norm(f.name)));
 const midnight=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()),monday=d=>{const m=midnight(d);m.setDate(m.getDate()-(m.getDay()+6)%7);return m},plus=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const between=(a,b)=>rows.filter(x=>canJudge(x)&&x.date>=a&&x.date<b),regret=l=>l.filter(x=>x.judge===BAD);
 const waiting=()=>{const s=skipped();return between(plus(midnight(new Date()),-6),plus(midnight(new Date()),1)).filter(x=>!judged(x)&&!s.has(x.id))};
@@ -145,7 +142,7 @@ function judge(id,v,quiet){
   const put=k=>{k?r["돈 평가"]=k:delete r["돈 평가"];rebuild();keepRows();draw()};put(v);
   judging=judging.then(()=>write(id,{"돈 평가":v})).catch(e=>{put(old);toast("고른 것을 저장하지 못했어요. "+why(e))});
   if(quiet)return;const left=waiting().length;toast(left?`‘${v}’로 골랐어요`:"최근 결제를 다 골랐어요",()=>{judge(id,old,true)})}
-function skipOne(id){const a=[...skipped(),id].slice(-300);keep("skip",JSON.stringify(a));draw()}
+function skipOne(id){const a=[...skipped(),id].slice(-300);keep("skip",JSON.stringify(a));if(keep("push"))Seal.saved.skip(a).catch(()=>{});draw()}
 function drawRegret(){
   const now=new Date(),m=inMonth(month).filter(canJudge),b=regret(m),t=sum(b),p=sum(regret(inMonth(shift(month,-1)).filter(canJudge))),two=between(plus(midnight(now),-13),plus(midnight(now),1)),n=two.filter(judged).length,any=rows.some(judged);
   $("regret").innerHTML=!any?'<p class="mute" style="line-height:1.65">내역 화면 맨 위에서 결제마다 ‘잘 썼어요’나 ‘아까워요’를 고르면, 줄이고 싶은 돈이 여기에 모여요.</p>':

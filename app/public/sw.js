@@ -4,7 +4,7 @@ importScripts("seal.js","parser.js","calc.js");
 self.addEventListener("install",()=>self.skipWaiting());
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 
-const PLAIN={hello:["푸시 알림을 켰어요","이렇게 알려드릴게요."],pay:["새 결제가 적혔어요","눌러서 확인해 보세요."],week:["지난주 요약이 나왔어요","눌러서 확인해 보세요."]};
+const PLAIN={hello:["푸시 알림을 켰어요","이렇게 알려드릴게요."],pay:["새 결제가 적혔어요","눌러서 확인해 보세요."],judge:["오늘 쓴 돈, 잘 썼나요?","‘잘 썼어요’나 ‘아까워요’로 골라 보세요."],week:["지난주 요약이 나왔어요","눌러서 확인해 보세요."]};
 async function load(now){
   const K=await Seal.saved.get();if(!K)throw 0;const i=await Seal.info(K),read=Seal.opener(K,async()=>i);
   prefs=await Seal.prefs(K,i);month=pm(now);const since=+pStart(shift(month,-2)),got=[];let c="";
@@ -19,14 +19,20 @@ function pay(id){
   return[t,`${SD()>1?"이 기간에":"이번 달"} ${won(spent)} 썼어요.`+(B?spent>B?` 예산을 ${won(spent-B)} 넘었어요.`:` 예산이 ${won(B-spent)} 남았어요.`:"")]}
 function week(now){
   const end=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7),at=n=>new Date(end.getFullYear(),end.getMonth(),end.getDate()-n),of=(a,b)=>rows.filter(x=>x.type==="지출"&&x.state==="ok"&&x.date>=a&&x.date<b);
-  const L=of(at(7),end),s=sum(L),old=of(at(14),at(7)),d=s-sum(old),top=Object.entries(byCat(L)).sort((a,b)=>b[1]-a[1])[0],bad=sum(L.filter(x=>x.judge==="아까워요"));
+  const L=of(at(7),end),s=sum(L),old=of(at(14),at(7)),d=s-sum(old),top=Object.entries(byCat(L)).sort((a,b)=>b[1]-a[1])[0],bad=sum(L.filter(x=>x.judge===BAD));
   if(!L.length)return["지난주에는 적힌 결제가 없어요","카드를 썼다면 단축어 자동화가 켜져 있는지 확인해 주세요."];
   return[`지난주에 ${won(s)} 썼어요`,[old.length&&d?`그 전주보다 ${won(Math.abs(d))} ${d>0?"더":"덜"} 썼어요.`:"",top?.[1]>0?`${top[0]}에 ${won(top[1])}으로 가장 많이 썼어요.`:"",bad>0?`아까운 돈은 ${won(bad)}이에요.`:""].filter(Boolean).join(" ")]}
+/* 지난 하루 동안 적힌 것 가운데 아직 고르지 않은 결제. 앱에서 넘긴 것은 다시 묻지 않는다 */
+async function judge(now){
+  const skip=new Set(await Seal.saved.skip().catch(()=>0)||[]),L=rows.filter(x=>canJudge(x)&&!judged(x)&&!skip.has(x.id)&&+x.made>now-864e5&&x.date>=new Date(now.getFullYear(),now.getMonth(),now.getDate()-6)).sort((a,b)=>b.net-a.net);
+  if(!L.length)return["오늘은 더 고를 결제가 없어요","모두 골랐거나 합계에 넣은 결제가 없어요."];
+  return[PLAIN.judge[0],`${L[0].name} ${won(L[0].net)}${L.length>1?` 등 ${L.length}건을`:" 결제를"} ‘잘 썼어요’나 ‘아까워요’로 골라 보세요.`]}
 /* 아이폰은 푸시를 받고 아무것도 안 띄우면 알림을 끊는다. 계산을 못 해도 짧은 문구는 꼭 띄운다 */
 let line=Promise.resolve();
 async function show(d){
   let m=PLAIN[d.k]||PLAIN.pay;
-  if(d.k==="pay"||d.k==="week")try{const now=new Date();m=await Promise.race([load(now).then(()=>d.k==="pay"?pay(d.id):week(now)),new Promise((_,no)=>setTimeout(no,15e3))])}catch{}
+  const make={pay:()=>pay(d.id),judge,week}[d.k];
+  if(make)try{const now=new Date();m=await Promise.race([load(now).then(()=>make(now)),new Promise((_,no)=>setTimeout(no,15e3))])}catch{}
   await self.registration.showNotification(m[0],{body:m[1],icon:"icon-192.png",tag:d.k==="pay"?"pay-"+(d.id||Date.now()):d.k,data:{go:"/"}})}
 self.addEventListener("push",e=>{let d={k:"pay"};try{d=e.data.json()}catch{}e.waitUntil(line=line.catch(()=>{}).then(()=>show(d)))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const go=e.notification.data?.go||"/";

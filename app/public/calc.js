@@ -53,3 +53,6 @@ const readSplit=t=>{const a=String(t||"").split(",").map(s=>s.match(/^\s*(.+?)\s
 const inMonth=(m,type="지출")=>rows.filter(x=>x.type===type&&inP(x.date,m)&&mine(x));
 /* 새 웹앱이 설정을 넣어 두는 줄은 내역이 아니다 */
 function rebuild(){rows=raws.filter(r=>plain(r["앱"])!=="가계부 앱 설정").map(toItem).sort((a,b)=>b.date-a.date)}
+const GOOD="잘 썼어요",BAD="아까워요",judged=x=>x.judge===GOOD||x.judge===BAD;
+/* 고를 수 있는 결제: 취소와 고정지출은 빼고 내가 쓴 돈만 */
+const canJudge=x=>x.state==="ok"&&x.type==="지출"&&x.net>0&&mine(x)&&!(prefs.fixed||[]).some(f=>norm(x.name).includes(norm(f.name)));
