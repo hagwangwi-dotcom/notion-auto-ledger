@@ -89,7 +89,7 @@ addEventListener("DOMContentLoaded",()=>{
   $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
   K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last,i.bad)}).catch(()=>{});
   /* 푸시 알림. 아이폰은 홈 화면에 추가한 앱에서만 받을 수 있다 */
-  const box=$("pushBox"),KIND=[["pay","결제가 적힐 때","금액과 이번 달 쓴 돈, 남은 예산을 알려줘요."],["judge","저녁 9시에 돌아보기","그날 쓴 돈을 잘 썼는지 아까운지 고르라고 알려줘요. 새로 적힌 내역이 없으면 쉬어요."],["week","월요일 아침 요약","지난주에 쓴 돈을 오전 8시 30분에 알려줘요."]];
+  const box=$("pushBox"),KIND=[["pay","결제가 적힐 때","금액과 남은 예산을 알려줘요. 예산의 80%나 전부를 넘으면 제목으로 알려줘요."],["judge","저녁 9시에 돌아보기","그날 쓴 돈을 잘 썼는지 아까운지 고르라고 알려줘요. 새로 적힌 내역이 없으면 쉬어요."],["week","월요일 아침 요약","지난주에 쓴 돈을 오전 8시 30분에 알려줘요."]];
   const sw=()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(()=>navigator.serviceWorker.ready),kinds=()=>(ls("push")||"").split(",").filter(k=>KIND.some(x=>x[0]===k));
   const tell=async(s,k,hello)=>{const j=s.toJSON();return call(await K(),"POST","push",{endpoint:j.endpoint,p256dh:j.keys?.p256dh,auth:j.keys?.auth,kinds:k,hello})};
   const stop=async()=>{if(!ls("push"))return;const s=await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();

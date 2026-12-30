@@ -15,8 +15,13 @@ function pay(id){
   if(x.state==="check")return["금액을 적어 주세요",[x.foreign,x.name].filter(Boolean).join(" · ")];
   const t=`${won(x.amount)}${x.cancel?" 취소":""} · ${x.name}`;
   if(x.state==="off")return[t,x.xfer==="카드값"?"카드값이라 합계에서 뺐어요.":"내 돈을 옮긴 것으로 보고 합계에서 뺐어요."];
-  const spent=sum(inMonth(month)),B=+(prefs.budget||0);
-  return[t,`${SD()>1?"이 기간에":"이번 달"} ${won(spent)} 썼어요.`+(B?spent>B?` 예산을 ${won(spent-B)} 넘었어요.`:` 예산이 ${won(B-spent)} 남았어요.`:"")]}
+  const L=inMonth(month),spent=sum(L),B=+(prefs.budget||0),per=SD()>1?"이 기간에":"이번 달",left=!B?"":spent>B?` 예산을 ${won(spent-B)} 넘었어요.`:` 예산이 ${won(B-spent)} 남았어요.`;
+  /* 이 결제로 예산의 80%나 전부를 처음 넘었으면 제목으로 알린다. 앞 결제 알림 뒤에 직접 적은 현금도 함께 센다 */
+  if(B&&L.includes(x)){
+    const prev=Math.max(0,...L.filter(y=>y.raw&&y.made<x.made).map(y=>+y.made)),was=sum(L.filter(y=>+y.made<=prev)),then=sum(L.filter(y=>y.made<=x.made)),hit=n=>was<=n&&then>n&&spent>n;
+    const h=hit(B)?`${SD()>1?"이 기간":"이번 달"} 예산을 넘었어요`:spent<=B&&hit(B*.8)?`${SD()>1?"이 기간":"이번 달"} 예산의 80%를 넘게 썼어요`:"";
+    if(h)return[h,`${t}.${left}`]}
+  return[t,`${per} ${won(spent)} 썼어요.${left}`]}
 function week(now){
   const end=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7),at=n=>new Date(end.getFullYear(),end.getMonth(),end.getDate()-n),of=(a,b)=>rows.filter(x=>x.type==="지출"&&x.state==="ok"&&x.date>=a&&x.date<b);
   const L=of(at(7),end),s=sum(L),old=of(at(14),at(7)),d=s-sum(old),top=Object.entries(byCat(L)).sort((a,b)=>b[1]-a[1])[0],bad=sum(L.filter(x=>x.judge===BAD));

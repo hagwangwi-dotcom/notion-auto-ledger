@@ -80,6 +80,16 @@ test("저녁에는 아직 고르지 않은 결제를 알려준다",async t=>{
   assert.deepEqual(await phone(P,L)({k:"judge"}),["오늘 쓴 돈, 잘 썼나요?","가나마트 32,000원 등 2건을 ‘잘 썼어요’나 ‘아까워요’로 골라 보세요."]);
   assert.equal((await phone(P,L,false,[id(2)])({k:"judge"}))[1],"예시카페 4,500원 결제를 ‘잘 썼어요’나 ‘아까워요’로 골라 보세요.");
   assert.equal((await phone(P,L.slice(2))({k:"judge"}))[0],"오늘은 더 고를 결제가 없어요")});
+test("예산의 80%와 전부를 넘긴 결제에서 한 번씩만 경고한다",async t=>{
+  const now=new Date(2027,0,20,12).getTime();t.mock.timers.enable({apis:["Date"],now});const h=n=>now-n*36e5,C=(n,at,won)=>R(n,at,"예시카드",`승인 | ${won}원 | 예시카페`);
+  const L=[C(1,h(9),"70,000"),C(2,h(8),"15,000"),C(3,h(7),"5,000"),C(4,h(6),"20,000"),C(5,h(5),"1,000")],say=(n,rows=L.slice(0,n))=>phone({budget:100000},rows)({k:"pay",id:id(n)});
+  assert.equal((await say(1))[0],"70,000원 · 예시카페");
+  assert.deepEqual(await say(2),["이번 달 예산의 80%를 넘게 썼어요","15,000원 · 예시카페. 예산이 15,000원 남았어요."]);
+  assert.deepEqual(await say(3),["5,000원 · 예시카페","이번 달 90,000원 썼어요. 예산이 10,000원 남았어요."]);
+  assert.deepEqual(await say(4),["이번 달 예산을 넘었어요","20,000원 · 예시카페. 예산을 10,000원 넘었어요."]);
+  assert.equal((await say(5))[0],"1,000원 · 예시카페");
+  const cash={id:id(6),at:h(8.5),o:{"앱":"직접 입력","금액 수정":12000,"가맹점 수정":"예시시장"}};assert.equal((await say(3,[L[0],cash,C(3,h(7),"5,000")]))[0],"이번 달 예산의 80%를 넘게 썼어요"); // 현금으로 넘은 것은 다음 결제 때 알린다
+  assert.equal((await phone({},L)({k:"pay",id:id(4)}))[0],"20,000원 · 예시카페")});
 test("월요일에는 지난주를 요약한다",async t=>{
   const now=new Date(2027,0,11,8,30).getTime();t.mock.timers.enable({apis:["Date"],now});const d=(n,h=12)=>new Date(2027,0,n,h).getTime();
   const p=phone({},[R(1,d(4,0),"예시카드","승인 | 10,000원 | 예시카페",{"돈 평가":"아까워요"}),R(2,d(10,23),"예시카드","승인 | 30,000원 | 가나마트"),R(3,d(3,23),"예시카드","승인 | 50,000원 | 가나마트"),R(4,d(11,1),"예시카드","승인 | 7,000원 | 예시카페")]);
