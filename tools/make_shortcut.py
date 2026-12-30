@@ -41,3 +41,11 @@ for a in P["WFWorkflowActions"]:
         for r in v["Value"]["attachmentsByRange"]:
             i=int(re.search(r"\d+",r)[0]);assert v["Value"]["string"].encode("utf-16-le")[2*i:2*i+2].decode("utf-16-le")==O
 print(len(P["WFWorkflowActions"]),"actions ok")
+# 노션 없이 쓰는 단축어의 바탕. 알림 자동화와 '앱|제목|본문' 변수는 아이폰에서 넣고 iCloud 링크로 공유한다 (CLAUDE.md 참고)
+A.clear()
+to=act("gettext","알림 보낼 주소",WFTextActionText="")
+say=act("gettext","받은 알림",WFTextActionText="||")
+act("downloadurl","가계부 응답",WFURL=tok(O,to),Advanced=True,ShowHeaders=False,WFHTTPMethod="POST",WFHTTPBodyType="File",WFRequestVariable={"Value":say,"WFSerializationType":"WFTextTokenAttachment"})
+W["WFWorkflowImportQuestions"]=[{"Category":"Parameter","ActionIndex":0,"ParameterKey":"WFTextActionText","Text":"가계부 앱에서 복사한 주소를 붙여넣으세요. (https:// 로 시작해요)","DefaultValue":""}]
+plistlib.dump(W,open("ledger-box.shortcut","wb"),fmt=plistlib.FMT_BINARY)
+Q=plistlib.load(open("ledger-box.shortcut","rb"));assert len(Q["WFWorkflowActions"])==3 and Q["WFWorkflowActions"][0]["WFWorkflowActionParameters"]["WFTextActionText"]=="";print("노션 없는 버전 ok")

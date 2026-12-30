@@ -105,7 +105,7 @@ async function addColumns(d,tk){const miss={};for(const k in NEED)if(!d.properti
 async function finish(d,tk){
   await addColumns(d,tk);
   for(const k of["prefs","prefsBlock"])ls(k,null);
-  ls("mode","notion");ls("startingNotion","1");ls("daySeenNotion",null);ls("schema",SCHEMA);ls("token",tk);ls("db",hex(d.id));
+  ls("mode","notion");ls("startingNotion","1");ls("schema",SCHEMA);ls("token",tk);ls("db",hex(d.id));
   if(ls("token")!==tk)throw fail("storage");
   const names=$("cName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);
   if(names.length)ls("firstNames",JSON.stringify(names));

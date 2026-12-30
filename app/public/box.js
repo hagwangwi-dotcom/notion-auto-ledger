@@ -28,8 +28,10 @@ async function call(K,method,path,body){
 const code=ls("box")||"",has=FORM.test(code),mode=ls("mode"),on=has&&mode!=="notion"&&mode!=="start",notion=!!(ls("token")&&ls("db"));
 /* 한쪽 연결만 지운다. 다른 쪽 가계부가 이 기기에 있으면 그대로 두고 그쪽으로 돌아간다 */
 window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localStorage.clear()}catch{}return}
-  for(const k of w==="box"?["box","codeSaved","startingBox","daySeenBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","daySeenNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
+  for(const k of w==="box"?["box","codeSaved","startingBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
 window.LEDGER_BOX=on;
+/* 알림 자동화가 들어 있는 공유용 단축어의 iCloud 링크 */
+const SHORTCUT="";
 const address=K=>location.origin+"/box/add/"+K.id+"."+K.add;
 let kp;const K=()=>kp??=keys(code);
 let ip;const info=fresh=>{if(!ip||fresh){ip=(async()=>{const k=await K(),i=await call(k,"GET","info");i.key=await S.importKey("pkcs8",await open(k.aes,"priv",i.priv),EC,false,["deriveBits"]);return i})();ip.catch(()=>ip=null)}return ip};
@@ -83,21 +85,26 @@ addEventListener("DOMContentLoaded",()=>{
     if(notion)$("homeTip").hidden=true;$("homeSkip").onclick=()=>{$("homeTip").hidden=true;pane()};$("pcRow").append(copyRow("컴퓨터에서 열 주소",location.origin+"/"));
     $("modeBack").hidden=!notion;$("modeBack").onclick=()=>go("notion");
     $("mode").onclick=e=>{const m=e.target.dataset.mode;if(!m)return;for(const b of $("mode").children)b.setAttribute("aria-pressed",b.dataset.mode===m);pane()};pane();
-    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box");ls("startingBox","1");ls("codeSaved",null);ls("daySeenBox",null)};
+    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box");ls("startingBox","1");ls("codeSaved",null)};
     const busy=async(b,fn)=>{err("");b.disabled=true;try{await fn()}catch(e){err(why(e))}b.disabled=false};
     $("boxNew").onclick=e=>busy(e.currentTarget,async()=>{
       const c=newCode(),k=await keys(c),p=await S.generateKey(EC,true,["deriveBits"]);
       await call(k,"POST","new",{add:hex(await S.digest("SHA-256",E.encode(k.add))),pub:b64(await S.exportKey("raw",p.publicKey)),priv:await lock(k.aes,"priv",new Uint8Array(await S.exportKey("pkcs8",p.privateKey)))});
       save(c);const n=$("bName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);if(n.length)ls("firstNames",JSON.stringify(n));
-      $("mode").hidden=$("modeBack").hidden=$("boxStart").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고 가계부를 열면, 다음 할 일을 알려드려요.";
+      $("mode").hidden=$("modeBack").hidden=$("boxStart").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고 가계부를 열면, 결제 알림 연결로 바로 넘어가요.";
       $("boxCodeRow").append(copyRow("내 코드",c));$("boxSetup").hidden=false;scrollTo(0,0)});
-    $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>{ls("codeSaved",ls("box").slice(-9));location.reload()};
+    $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>{ls("codeSaved",ls("box").slice(-9));location.hash="help";location.reload()};
     $("boxJoin").onsubmit=e=>{e.preventDefault();const c=$("boxCode").value.trim();if(!FORM.test(c)){err("코드는 gb_ 로 시작하고 모두 35글자예요. 다시 확인해 주세요.");return}
       busy($("boxJoinGo"),async()=>{await call(await keys(c),"GET","info");save(c);ls("codeSaved",c.slice(-9));location.reload()})};
     return}
   /* 설정과 설명서를 노션 없는 버전에 맞게 바꾼다 */
   only("box");K().then(k=>$("helpAddr").append(copyRow("알림 보낼 주소",address(k))));
-  $("boxTest").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{const i=await call(await K(),"GET","info");$("boxLast").textContent=when(i.last,i.bad)}catch(x){$("boxLast").textContent=why(x)}b.disabled=false};
+  /* 단축어를 받고 돌아오면 알림이 왔는지 저절로 확인한다 */
+  let got=0;const test=async()=>{const i=await call(await K(),"GET","info");$("boxLast").textContent=i.last?(i.bad?"":"✓ 연결됐어요. ")+when(i.last,i.bad):when(0);$("boxLast").classList.toggle("okay",!!i.last&&!i.bad);if(i.last&&!i.bad)got=1};
+  $("boxTest").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await test()}catch(x){$("boxLast").textContent=why(x)}b.disabled=false};
+  const watch=()=>{if(!got&&!document.hidden&&!$("tab-help").hidden)test().catch(()=>{})};document.addEventListener("visibilitychange",watch);
+  let left=60;const tm=setInterval(()=>{if(got||left<1)return clearInterval(tm);if(!document.hidden&&!$("tab-help").hidden){left--;watch()}},5000);
+  $("boxGet").href=SHORTCUT;K().then(k=>{$("boxGet").onclick=()=>{navigator.clipboard?.writeText(address(k)).catch(()=>{})}});
   $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
   K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last,i.bad)}).catch(()=>{});
   $("logout").onclick=()=>{if(!confirm("이 기기에서 연결을 끊을까요? 내 코드를 적어 두지 않았다면 내역을 다시 볼 수 없어요."))return;window.LEDGER_FORGET("box");location.reload()};

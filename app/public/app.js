@@ -130,10 +130,10 @@ function cached(){try{const c=JSON.parse(keep(CK)||"null");if(Array.isArray(c)&&
 /* ---------- 처음 할 일 ---------- */
 const MODE=BOX?"Box":"Notion";
 function drawStart(){
-  const L=[...(BOX?[["내 코드 저장하기","set",keep("codeSaved")===SRC.slice(-9)]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])],["한 달 예산 정하기","budget",+prefs.budget>0],["한 달 시작일 정하기","set",!!prefs.startDay||!!keep("daySeen"+MODE)]];
+  const L=[...(BOX?[["내 코드 저장하기","set",keep("codeSaved")===SRC.slice(-9)]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])]];
   const on=keep("starting"+MODE)==="1"&&prefsOk&&!!loadedAt&&L.some(x=>!x[2]);
-  $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>처음 할 일</b><button class="bare" data-startx="1">그만 보기</button></div>${L.map(([t,g,ok],i)=>`<button class="todo" data-tab="${g}"${t.includes("시작일")?' data-day0="1"':""}><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
-document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting"+MODE,"0");drawStart()}else if(e.target.closest("[data-day0]"))keep("daySeen"+MODE,"1")},true);
+  $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>처음 할 일</b><button class="bare" data-startx="1">그만 보기</button></div>${L.map(([t,g,ok],i)=>`<button class="todo" data-tab="${g}"><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
+document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting"+MODE,"0");drawStart()}},true);
 
 /* ---------- 설정 저장 ---------- */
 let saving=Promise.resolve();
@@ -451,7 +451,7 @@ const paceRO=new ResizeObserver(()=>{if(tab==="stats")drawPace()});paceRO.observ
 /* 아이폰 사파리는 확대 금지 설정을 무시할 수 있어서 직접 막는다 */
 for(const t of["gesturestart","gesturechange"])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 hideAmt(!!keep("hide"));
-const hot=window.claude?.hot,boot=s=>{if(TABS[s?.tab]){tab=s.tab;view=s.view||"list";const[y,m]=s.month.split("-");month=new Date(y,m-1,1)}draw();if(s?.draft&&!s.id){openEdit(null);const v=s.draft;eType=v.type||"지출";eCat=v.cat||"";for(const[k,id]of[["name","eName"],["amount","eAmount"],["date","eDate"],["memo","eMemo"],["card","eCard"]])$(id).value=k==="amount"?(v[k]?v[k].toLocaleString():""):v[k]||"";drawPick()}};
+const hot=window.claude?.hot,boot=s=>{if(location.hash==="#help"){history.replaceState(null,"",location.pathname);goTab("help")}if(TABS[s?.tab]){tab=s.tab;view=s.view||"list";const[y,m]=s.month.split("-");month=new Date(y,m-1,1)}draw();if(s?.draft&&!s.id){openEdit(null);const v=s.draft;eType=v.type||"지출";eCat=v.cat||"";for(const[k,id]of[["name","eName"],["amount","eAmount"],["date","eDate"],["memo","eMemo"],["card","eCard"]])$(id).value=k==="amount"?(v[k]?v[k].toLocaleString():""):v[k]||"";drawPick()}};
 hot?.snapshot?.(()=>({tab,view,month:mk(month),id:editing?.id,draft:$("dlg").open?form():null}));
 if(hot?.ready)hot.ready(boot);else boot(hot?.data);
 const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);

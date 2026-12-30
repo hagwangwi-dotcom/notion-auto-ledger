@@ -63,4 +63,10 @@ python3 tools/make_shortcut.py
 shortcuts sign -m anyone -i ledger-share.shortcut -o site/ledger.shortcut
 ```
 
+노션 없이 쓰는 단축어는 알림 자동화까지 넣어 iCloud 링크로 공유한다. 바꾸면 아래로 서명해 Mac에서 연 뒤, 주소는 비워 둔 채 추가하라고 알려준다. 그다음 아이폰에서 알림 자동화와 `앱|제목|본문` 변수를 넣고 새 iCloud 링크를 받아 `app/public/box.js`의 `SHORTCUT`에 넣는다. 내 주소가 들어간 단축어의 링크는 쓰지 않는다.
+
+```bash
+shortcuts sign -m anyone -i ledger-box.shortcut -o ledger-box-signed.shortcut
+```
+
 `ledger-share.shortcut`은 서명 전 파일이라 올리지 않는다(`.gitignore`에 있음). 서명한 `site/ledger.shortcut`만 커밋한다. 아이폰에 설치한 단축어에는 토큰이 들어 있으니 내보내서 저장소에 넣지 않는다.
