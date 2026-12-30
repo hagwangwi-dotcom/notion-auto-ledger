@@ -31,7 +31,7 @@ window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localSt
   for(const k of w==="box"?["box","codeSaved","startingBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
 window.LEDGER_BOX=on;
 /* 알림 자동화가 들어 있는 공유용 단축어의 iCloud 링크 */
-const SHORTCUT="";
+const SHORTCUT="https://www.icloud.com/shortcuts/32546f4de4994dc392aebb4e48f88585";
 const address=K=>location.origin+"/box/add/"+K.id+"."+K.add;
 let kp;const K=()=>kp??=keys(code);
 let ip;const info=fresh=>{if(!ip||fresh){ip=(async()=>{const k=await K(),i=await call(k,"GET","info");i.key=await S.importKey("pkcs8",await open(k.aes,"priv",i.priv),EC,false,["deriveBits"]);return i})();ip.catch(()=>ip=null)}return ip};
