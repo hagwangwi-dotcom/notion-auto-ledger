@@ -63,7 +63,7 @@ addEventListener("DOMContentLoaded",()=>{
     $("modeBack").hidden=!notion;$("modeBack").onclick=()=>go("notion");
     const pick=v=>{m=v;pane();scrollTo(0,0)};$("toNotion").onclick=()=>pick("notion");$("fromNotion").onclick=()=>pick("box");pane();
     const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box");ls("startingBox","1");ls("codeSaved",null);ls("linkedBox",null)};
-    const busy=async(b,fn)=>{err("");b.disabled=true;try{await fn()}catch(e){err(why(e))}b.disabled=false};
+    const busy=async(b,fn,say=err)=>{say("");b.disabled=true;try{await fn()}catch(e){say(why(e))}b.disabled=false};
     $("boxNew").onclick=e=>busy(e.currentTarget,async()=>{
       const c=newCode(),k=await keys(c),p=await S.generateKey(EC,true,["deriveBits"]);
       await call(k,"POST","new",{add:hex(await S.digest("SHA-256",E.encode(k.add))),pub:b64(await S.exportKey("raw",p.publicKey)),priv:await lock(k.aes,"priv",new Uint8Array(await S.exportKey("pkcs8",p.privateKey)))});
@@ -73,8 +73,11 @@ addEventListener("DOMContentLoaded",()=>{
       cb.onclick=async()=>{try{await navigator.clipboard.writeText(c);cb.textContent="복사했어요"}catch{getSelection().selectAllChildren($("boxCodeRow"));cb.textContent="코드를 길게 눌러 복사하세요"}setTimeout(()=>cb.textContent="코드 복사",3000)};
       $("boxSetup").hidden=false;scrollTo(0,0)});
     $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>{ls("codeSaved",ls("box").slice(-9));location.hash="help";location.reload()};
-    $("boxJoin").onsubmit=e=>{e.preventDefault();const c=$("boxCode").value.trim();if(!FORM.test(c)){err("코드는 gb_ 로 시작하고 모두 35글자예요. 다시 확인해 주세요.");return}
-      busy($("boxJoinGo"),async()=>{await call(await keys(c),"GET","info");save(c);ls("codeSaved",c.slice(-9));location.reload()})};
+    $("boxJoin").onsubmit=e=>{e.preventDefault();const say=t=>{$("joinErr").textContent=t};
+      // 대문자, 빈칸, 줄바꿈이 섞이거나 앞뒤에 다른 글이 붙어도 코드만 골라 읽는다
+      const v=$("boxCode").value.toLowerCase().replace(/[^a-z0-9_]/g,""),c=v.match(/gb_[a-km-z2-9]*/)?.[0]||v;
+      if(!FORM.test(c)){say(`코드는 gb_ 로 시작하고 모두 35글자예요. 지금은 ${c.length}글자예요. 빠지거나 잘못 적은 글자가 있는지 확인해 주세요.`);return}$("boxCode").value=c;
+      busy($("boxJoinGo"),async()=>{await call(await keys(c),"GET","info");save(c);ls("codeSaved",c.slice(-9));location.reload()},say)};
     return}
   /* 설정과 설명서를 노션 없는 버전에 맞게 바꾼다 */
   only("box");K().then(k=>$("helpAddr").append(copyRow("알림 보낼 주소",address(k))));

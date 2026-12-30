@@ -88,3 +88,4 @@ details.note{padding-block:8px}details.note[open]{padding-bottom:18px}details.no
 #pickBtn{min-height:52px}
 #boxGuide[hidden]+#boxLast{margin:0 0 16px!important}#boxTest,#guideOpen{margin-right:8px;margin-bottom:12px}#boxTest+.qa,#guideOpen+.qa{margin-top:12px}
 #eForeign{display:block;margin-top:8px;font-weight:400;line-height:1.5}#eForeign[hidden]{display:none}#tab-set section{scroll-margin-top:96px}
+.jall{width:100%;margin-top:8px}#eFixRow small{display:block;margin-top:4px;font-weight:400;line-height:1.5}#joinErr:not(:empty){margin:10px 0}

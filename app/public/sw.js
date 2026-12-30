@@ -41,4 +41,6 @@ async function show(d){
   await self.registration.showNotification(m[0],{body:m[1],icon:"icon-192.png",tag:d.k==="pay"?"pay-"+(d.id||Date.now()):d.k,data:{go:d.k==="pay"&&/^[\w-]+$/.test(d.id||"")?"/#pay-"+d.id:d.k==="judge"?"/#judge":"/"}})}
 self.addEventListener("push",e=>{let d={k:"pay"};try{d=e.data.json()}catch{}e.waitUntil(line=line.catch(()=>{}).then(()=>show(d)))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const go=e.notification.data?.go||"/";
-  e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async L=>{const w=L[0];if(!w)return self.clients.openWindow(go);await w.focus().catch(()=>{});return w.navigate(go).catch(()=>self.clients.openWindow(go)).catch(()=>{})}))});
+  /* 아이폰이 주소를 빼고 첫 화면만 열 때도 있어서, 누른 알림을 적어 두면 앱이 찾아간다 */
+  const tap=go==="/"?0:Seal.saved.tap(go).catch(()=>{});
+  e.waitUntil(Promise.all([tap,self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async L=>{const w=L[0];if(!w)return self.clients.openWindow(go);await w.focus().catch(()=>{});return w.navigate(go).catch(()=>self.clients.openWindow(go)).catch(()=>{})})]))});
