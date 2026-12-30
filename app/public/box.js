@@ -28,7 +28,7 @@ async function call(K,method,path,body){
 const code=ls("box")||"",has=FORM.test(code),mode=ls("mode"),on=has&&mode!=="notion"&&mode!=="start",notion=!!(ls("token")&&ls("db"));
 /* 한쪽 연결만 지운다. 다른 쪽 가계부가 이 기기에 있으면 그대로 두고 그쪽으로 돌아간다 */
 window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localStorage.clear()}catch{}if(w==="notion")ls("mode","notion");return}
-  for(const k of w==="box"?["box","codeSaved","startingBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
+  for(const k of w==="box"?["box","codeSaved","linkedBox","startingBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
 window.LEDGER_BOX=on;
 /* 알림 자동화가 들어 있는 공유용 단축어의 iCloud 링크 */
 const SHORTCUT="https://www.icloud.com/shortcuts/32546f4de4994dc392aebb4e48f88585";
@@ -85,7 +85,7 @@ addEventListener("DOMContentLoaded",()=>{
     if(notion)$("homeTip").hidden=true;$("homeSkip").onclick=()=>{$("homeTip").hidden=true;pane()};$("pcRow").append(copyRow("컴퓨터에서 열 주소",location.origin+"/"));
     $("modeBack").hidden=!notion;$("modeBack").onclick=()=>go("notion");
     const pick=v=>{m=v;pane();scrollTo(0,0)};$("toNotion").onclick=()=>pick("notion");$("fromNotion").onclick=()=>pick("box");pane();
-    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box");ls("startingBox","1");ls("codeSaved",null)};
+    const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box");ls("startingBox","1");ls("codeSaved",null);ls("linkedBox",null)};
     const busy=async(b,fn)=>{err("");b.disabled=true;try{await fn()}catch(e){err(why(e))}b.disabled=false};
     $("boxNew").onclick=e=>busy(e.currentTarget,async()=>{
       const c=newCode(),k=await keys(c),p=await S.generateKey(EC,true,["deriveBits"]);
@@ -100,10 +100,10 @@ addEventListener("DOMContentLoaded",()=>{
   /* 설정과 설명서를 노션 없는 버전에 맞게 바꾼다 */
   only("box");K().then(k=>$("helpAddr").append(copyRow("알림 보낼 주소",address(k))));
   /* 단축어를 받고 돌아오면 알림이 왔는지 저절로 확인한다 */
-  let got=0;const test=async()=>{const i=await call(await K(),"GET","info");$("boxLast").textContent=i.last?(i.bad?"":"✓ 연결됐어요. ")+when(i.last,i.bad):when(0);$("boxLast").classList.toggle("okay",!!i.last&&!i.bad);if(i.last&&!i.bad)got=1};
+  let got=ls("linkedBox")===code.slice(-9)&&2;const test=async()=>{const i=await call(await K(),"GET","info");$("boxLast").textContent=i.last?(i.bad?"":"✓ 연결됐어요. ")+when(i.last,i.bad):when(0);$("boxLast").classList.toggle("okay",!!i.last&&!i.bad);if(i.last&&!i.bad){got=1;ls("linkedBox",code.slice(-9));window.drawStart?.()}};
   $("boxTest").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await test()}catch(x){$("boxLast").textContent=why(x)}b.disabled=false};
-  const watch=()=>{if(!got&&!document.hidden&&!$("tab-help").hidden)test().catch(()=>{})};document.addEventListener("visibilitychange",watch);
-  let left=60;const tm=setInterval(()=>{if(got||left<1)return clearInterval(tm);if(!document.hidden&&!$("tab-help").hidden){left--;watch()}},5000);
+  const watch=()=>{if((!got||got===2&&!$("tab-help").hidden)&&!document.hidden)test().catch(()=>{})};document.addEventListener("visibilitychange",watch);
+  watch();let left=60;const tm=setInterval(()=>{if(got||left<1)return clearInterval(tm);if(!document.hidden&&!$("tab-help").hidden){left--;watch()}},5000);
   $("boxGet").href=SHORTCUT;K().then(k=>{$("boxGet").onclick=()=>{navigator.clipboard?.writeText(address(k)).catch(()=>{})}});
   $("srcLink").hidden=true;$("shareSec").hidden=true;$("linkT").textContent="내역은 암호화해서 서버에 있고, 푸는 코드는 이 기기에만 있어요. 코드를 잃어버리면 아무도 내역을 되살릴 수 없으니 꼭 따로 적어 두세요.";
   K().then(k=>$("linkBox").append(copyRow("내 코드",code),copyRow("알림 보낼 주소",address(k))));info().then(i=>{$("linkLast").textContent="마지막 알림: "+when(i.last,i.bad)}).catch(()=>{});

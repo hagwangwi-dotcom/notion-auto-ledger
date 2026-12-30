@@ -130,7 +130,7 @@ function cached(){try{const c=JSON.parse(keep(CK)||"null");if(Array.isArray(c)&&
 /* ---------- 처음 할 일 ---------- */
 const MODE=BOX?"Box":"Notion";
 function drawStart(){
-  const L=[...(BOX?[["내 코드 저장하기","set",keep("codeSaved")===SRC.slice(-9)]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])]];
+  const L=[...(BOX?[["내 코드 저장하기","set",keep("codeSaved")===SRC.slice(-9)]]:[]),["결제 알림 연결하기","help",raws.some(r=>r["알림 원문"])||BOX&&keep("linkedBox")===SRC.slice(-9)]];
   const on=keep("starting"+MODE)==="1"&&prefsOk&&!!loadedAt&&L.some(x=>!x[2]);
   $("start").innerHTML=on?`<div class="jcard"><div class="row sp"><b>처음 할 일</b><button class="bare" data-startx="1">그만 보기</button></div>${L.map(([t,g,ok],i)=>`<button class="todo" data-tab="${g}"><span class="ck" aria-hidden="true">${ok?"✓":i+1}</span><span class="grow">${t}</span><small>${ok?"했어요":"하러 가기"}</small></button>`).join("")}</div>`:""}
 document.addEventListener("click",e=>{if(e.target.closest("[data-startx]")){keep("starting"+MODE,"0");drawStart()}},true);
