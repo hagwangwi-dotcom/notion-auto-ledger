@@ -27,7 +27,7 @@ async function call(K,method,path,body){
 
 const code=ls("box")||"",has=FORM.test(code),mode=ls("mode"),on=has&&mode!=="notion"&&mode!=="start",notion=!!(ls("token")&&ls("db"));
 /* 한쪽 연결만 지운다. 다른 쪽 가계부가 이 기기에 있으면 그대로 두고 그쪽으로 돌아간다 */
-window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localStorage.clear()}catch{}return}
+window.LEDGER_FORGET=w=>{const other=w==="box"?notion:has;if(!other){try{localStorage.clear()}catch{}if(w==="notion")ls("mode","notion");return}
   for(const k of w==="box"?["box","codeSaved","startingBox","rows:"+window.LEDGER_BOXROWS]:["startingNotion","token","db","schema","prefs","prefsBlock","rows:"+("collection://"+ls("db")).slice(-12)])ls(k,null);ls("mode",w==="box"?"notion":"box")};
 window.LEDGER_BOX=on;
 /* 알림 자동화가 들어 있는 공유용 단축어의 iCloud 링크 */
@@ -81,17 +81,17 @@ addEventListener("DOMContentLoaded",()=>{
   if(!on){
     if(notion&&mode!=="start"){ // 노션으로 쓰는 중
       only("notion");$("helpNotion").append(copyRow("노션 토큰",ls("token"),true),copyRow("가계부 표 링크","https://app.notion.com/p/"+ls("db")));return}
-    const pane=()=>{const m=$("mode").querySelector("[aria-pressed=true]").dataset.mode,tip=!$("homeTip").hidden;$("cLead").textContent=tip?"아이폰 홈 화면에 추가하면 앱처럼 열 수 있어요.":"결제 알림을 달력, 통계, 예산으로 봐요. 쓸\u00a0방법을 골라 주세요.";$("mode").hidden=tip;$("boxStart").hidden=tip||m!=="box";$("notionStart").hidden=$("connectForm").hidden=$("cInfo").hidden=tip||m==="box"};
+    let m=mode==="notion"?"notion":"box";const pane=()=>{const tip=!$("homeTip").hidden;$("cLead").textContent=tip?"아이폰 홈 화면에 추가하면 앱처럼 열 수 있어요.":"결제 알림을 달력, 통계, 예산으로 봐요.";$("boxStart").hidden=tip||m!=="box";$("notionStart").hidden=$("connectForm").hidden=$("cInfo").hidden=tip||m==="box"};
     if(notion)$("homeTip").hidden=true;$("homeSkip").onclick=()=>{$("homeTip").hidden=true;pane()};$("pcRow").append(copyRow("컴퓨터에서 열 주소",location.origin+"/"));
     $("modeBack").hidden=!notion;$("modeBack").onclick=()=>go("notion");
-    $("mode").onclick=e=>{const m=e.target.dataset.mode;if(!m)return;for(const b of $("mode").children)b.setAttribute("aria-pressed",b.dataset.mode===m);pane()};pane();
+    const pick=v=>{m=v;pane();scrollTo(0,0)};$("toNotion").onclick=()=>pick("notion");$("fromNotion").onclick=()=>pick("box");pane();
     const err=t=>{$("boxErr").textContent=t},save=c=>{ls("box",c);if(ls("box")!==c)throw fail("storage");ls("mode","box");ls("startingBox","1");ls("codeSaved",null)};
     const busy=async(b,fn)=>{err("");b.disabled=true;try{await fn()}catch(e){err(why(e))}b.disabled=false};
     $("boxNew").onclick=e=>busy(e.currentTarget,async()=>{
       const c=newCode(),k=await keys(c),p=await S.generateKey(EC,true,["deriveBits"]);
       await call(k,"POST","new",{add:hex(await S.digest("SHA-256",E.encode(k.add))),pub:b64(await S.exportKey("raw",p.publicKey)),priv:await lock(k.aes,"priv",new Uint8Array(await S.exportKey("pkcs8",p.privateKey)))});
       save(c);const n=$("bName").value.split(",").map(s=>s.trim()).filter(s=>s.length>1);if(n.length)ls("firstNames",JSON.stringify(n));
-      $("mode").hidden=$("modeBack").hidden=$("boxStart").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고 가계부를 열면, 결제 알림 연결로 바로 넘어가요.";
+      $("modeBack").hidden=$("boxStart").hidden=true;$("homeTip").hidden=true;$("cTitle").textContent="거의 다 됐어요";$("cLead").textContent="코드를 저장하고 가계부를 열면, 결제 알림 연결로 바로 넘어가요.";
       $("boxCodeRow").append(copyRow("내 코드",c));$("boxSetup").hidden=false;scrollTo(0,0)});
     $("boxSaved").onchange=e=>{$("boxGo").disabled=!e.target.checked};$("boxGo").onclick=()=>{ls("codeSaved",ls("box").slice(-9));location.hash="help";location.reload()};
     $("boxJoin").onsubmit=e=>{e.preventDefault();const c=$("boxCode").value.trim();if(!FORM.test(c)){err("코드는 gb_ 로 시작하고 모두 35글자예요. 다시 확인해 주세요.");return}
